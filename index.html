@@ -124,6 +124,9 @@
   .joystick[data-held] .stick-grip {background:#344653;border-color:var(--white);}
   @media (max-width:680px),(any-pointer:coarse) {
     .joystick:not([hidden]) {display:grid;}
+    .game[data-phase^="dodge"], .game[data-phase^="dodge"] ~ #practice {
+      -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    }
   }
   @media (any-pointer:coarse) {.controls {display:none;}}
   @media (min-width:1020px) {
@@ -3456,6 +3459,7 @@
   joystick.addEventListener("pointerdown", event => {
     if (joystick.hidden || stick.pointer !== null || event.button !== 0) return;
     event.preventDefault();
+    window.getSelection()?.removeAllRanges();
     joystick.setPointerCapture(event.pointerId);
     stick.pointer = event.pointerId;
     joystick.setAttribute("data-held", "");
@@ -3465,7 +3469,12 @@
   joystick.addEventListener("pointerup", resetStick);
   joystick.addEventListener("pointercancel", resetStick);
   joystick.addEventListener("lostpointercapture", resetStick);
-  joystick.addEventListener("contextmenu", event => event.preventDefault());
+  // A long press can start on a label just outside the stick.
+  function preventDodgeSelection(event) {
+    if (!joystick.hidden && joystick.getClientRects().length) event.preventDefault();
+  }
+  document.addEventListener("selectstart", preventDodgeSelection);
+  document.addEventListener("contextmenu", preventDodgeSelection);
   function clearMovement() {
     keys.clear();
     resetStick();
