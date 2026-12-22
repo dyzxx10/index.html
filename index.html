@@ -124,9 +124,11 @@
   .joystick[data-held] .stick-grip {background:#344653;border-color:var(--white);}
   @media (max-width:680px),(any-pointer:coarse) {
     .joystick:not([hidden]) {display:grid;}
-    .game[data-phase^="dodge"], .game[data-phase^="dodge"] ~ #practice {
+    .game[data-phase^="dodge"], .stock {touch-action:manipulation;}
+    .stock, .stock *, .game[data-phase^="dodge"], .game[data-phase^="dodge"] ~ #practice {
       -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
     }
+    .stock * {pointer-events:none;}
   }
   @media (any-pointer:coarse) {.controls {display:none;}}
   @media (min-width:1020px) {
@@ -375,6 +377,8 @@
   const phaseLabel = document.getElementById("phaseLabel");
   const joystick = document.getElementById("joystick");
   const grip = joystick.querySelector(".stick-grip");
+  const stock = game.querySelector(".stock");
+  const touchLayout = window.matchMedia("(max-width:680px),(any-pointer:coarse)");
   const stick = { pointer: null, x: 0, y: 0 };
   const keys = new Set();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -560,6 +564,7 @@
     dialog.hidden = dodgeActive || next === "fight" || next === "impact" || next === "transition";
     joystick.hidden = next !== "dodge" && next !== "dodgeIntro";
     if (joystick.hidden) clearMovement();
+    else clearTouchSelection();
     renderCommands();
     updatePracticePanel(); // DEV_PATTERNS
   }
@@ -3459,7 +3464,7 @@
   joystick.addEventListener("pointerdown", event => {
     if (joystick.hidden || stick.pointer !== null || event.button !== 0) return;
     event.preventDefault();
-    window.getSelection()?.removeAllRanges();
+    clearTouchSelection();
     joystick.setPointerCapture(event.pointerId);
     stick.pointer = event.pointerId;
     joystick.setAttribute("data-held", "");
@@ -3469,12 +3474,33 @@
   joystick.addEventListener("pointerup", resetStick);
   joystick.addEventListener("pointercancel", resetStick);
   joystick.addEventListener("lostpointercapture", resetStick);
-  // A long press can start on a label just outside the stick.
-  function preventDodgeSelection(event) {
-    if (!joystick.hidden && joystick.getClientRects().length) event.preventDefault();
+  // A mobile long press can finish selecting text after the pointer is released.
+  function clearTouchSelection() {
+    if (!touchLayout.matches) return;
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return;
+    if (!joystick.hidden || stock.contains(selection.anchorNode) || stock.contains(selection.focusNode)) {
+      selection.removeAllRanges();
+    }
   }
-  document.addEventListener("selectstart", preventDodgeSelection);
-  document.addEventListener("contextmenu", preventDodgeSelection);
+  document.addEventListener("selectionchange", clearTouchSelection);
+  function preventTouchSelection(event) {
+    if (touchLayout.matches && (!joystick.hidden || stock.contains(event.target))) event.preventDefault();
+  }
+  document.addEventListener("selectstart", preventTouchSelection);
+  document.addEventListener("contextmenu", preventTouchSelection);
+
+  // Suppress native double taps even when the second tap lands just off the pad.
+  function preventControlGesture(event) {
+    if (!event.cancelable || !touchLayout.matches) return;
+    if (stock.contains(event.target) || joystick.contains(event.target) ||
+        (!joystick.hidden && (event.target === game || event.target.closest(".player-status")))) {
+      event.preventDefault();
+    }
+  }
+  game.addEventListener("touchstart", preventControlGesture, { passive: false });
+  game.addEventListener("touchend", preventControlGesture, { passive: false });
+  game.addEventListener("dblclick", preventControlGesture);
   function clearMovement() {
     keys.clear();
     resetStick();
