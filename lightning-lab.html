@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>심연의 결투 · 낙뢰 연습실</title>
+<style>
+*{box-sizing:border-box}body{background:#090d12;color:#e7e7db;margin:0;font:15px/1.5 system-ui,sans-serif}
+main{width:min(840px,96%);margin:3vh auto;padding:10px}
+h1{font-size:25px;letter-spacing:.05em;margin:0}small,footer{color:#9aaab1;font-size:13px}
+header,.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}nav button{flex:1 0 auto}
+button{background:#131c23;color:inherit;border:1px solid #394b58;font:inherit;font-weight:bold;padding:9px 12px;cursor:pointer;touch-action:manipulation}
+button[aria-pressed=true],button:hover,button:focus-visible{border-color:#a0efe1;color:#a0efe1;background:#1b2b2e}
+section{background:#101820;padding:14px;border:1px solid #53636b}
+#desc{min-height:3em;margin:6px 0 12px}strong,#hp{color:#a0efe1}#hint{color:#ffc081;margin:8px 0}
+canvas{width:100%;aspect-ratio:480/156;display:block;border:2px solid #829496;touch-action:none}
+footer{margin:14px 0}#pad{display:flex;gap:4px}#pad button{min-width:44px;touch-action:none;user-select:none}
+#start{background:#a0efe1;color:#101820}
+.actions{display:flex;gap:6px;margin-left:auto}
+@media(max-width:530px){main{padding:3px;margin:12px auto}section{padding:9px}button{font-size:13px;padding:10px 7px}nav{margin:9px 0}#desc{font-size:14px}}
+</style>
+<main>
+<header><h1>낙뢰 연습실</h1><small>심연의 결투 · 2페이즈 후보</small></header>
+<nav id="choices" aria-label="방식 선택"></nav>
+<section>
+<div class="line"><strong id="name"></strong><b id="hp"></b></div>
+<p id="desc"></p>
+<canvas width="1440" height="468" aria-label="낙뢰 회피 연습장"></canvas>
+<p id="hint"></p>
+<div class="line">
+<div id="pad"><button data-key="left">◀</button><button data-key="up">▲</button><button data-key="down">▼</button><button data-key="right">▶</button></div>
+<div class="actions"><button id="demo">시범 보기</button><button id="start">시작 · Space</button></div>
+</div>
+</section>
+<footer>방향키 또는 WASD로 이동 · 빨간 빗금은 곧 방전될 곳입니다. 흰 번개가 사라지면 들어가세요. 연습은 본게임에 영향을 주지 않습니다.</footer>
+</main>
+<script>
+"use strict";
+const names = ["역전 낙뢰","바닥 전류","잔류 낙인","세 박자 기억","교대 전극","피뢰침","십자 방전"];
+const descriptions = [
+  "내 위치에 번개를 유도하세요. 첫 타격이 끝나면 방금 맞은 자리 안으로 돌아와야 합니다.",
+  "기둥을 옆으로 피한 다음 위나 아래로 빠지세요. 주황 테두리 쪽으로 전류가 번집니다.",
+  "현재 위치와 이전 두 자리에 번개가 떨어집니다. 양쪽이 막히면 지난 자리는 방전되지 않습니다.",
+  "세 곳을 순서대로 기억하세요. 예고가 끝나면 기억한 칸만 차례로 안전합니다.",
+  "번개가 떨어지는 바둑판 칸이 뒤집힙니다. 옆으로 한 칸, 혹은 위아래로 경계 하나를 넘으세요.",
+  "점등된 두 피뢰침 중 하나에 붙으세요. 방전이 끝나면 다른 두 곳에 불이 켜집니다.",
+  "가로와 세로 번개가 내 위치에서 교차합니다. 두 축을 모두 벗어나세요."
+];
+const W=480,H=156,live=.18;
+const rect=(x,y,w,h)=>({x,y,w,h});
+const column=(x,w)=>rect(x-w/2,0,w,H);
+const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+function outside(x,w){
+  return [rect(0,0,x-w/2,H),rect(x+w/2,0,W-x-w/2,H)].filter(r=>r.w>0);
+}
+function create(id,x,y,rand=Math.random){
+  const g={id,x,y,rand,hp:100,t:0,i:-1,due:0,immune:0,trace:[],sign:rand()<.5?0:1,
+    total:[6,6,5,3,6,4,4][id]};
+  if(id===3){
+    let a=clamp(Math.round((x-48)/64),0,6);
+    g.path=[a];
+    for(let i=1;i<3;i++){
+      a+=a===0?1:a===6?-1:rand()<.5?-1:1;
+      g.path.push(a);
+    }
+  }
+  next(g);
+  return g;
+}
+function next(g){
+  if(++g.i===g.total){g.done=true;return}
+  const {id,i,x,y}=g;
+  g.since=g.due;
+  g.fired=false;g.hit=false;g.safe=[];g.extra=[];
+  const odd=i%2;
+  let wait;
+  if(id===0){
+    if(!odd)g.lock=x;
+    g.danger=odd?outside(g.lock,96):[column(g.lock,96)];
+    wait=odd ? .48 : .66;
+  }else if(id===1){
+    if(!odd){
+      g.band=rect(0,(g.sign+i/2)%2?0:62,W,94);
+      g.danger=[column(x,80)];g.extra=[g.band];
+    }else g.danger=[g.band];
+    wait=odd ? .73 : .61;
+  }else if(id===2){
+    g.trace.unshift(x);g.trace.length=Math.min(3,g.trace.length);
+    const exit=[x-56,x+56].some(p=>p>=11&&p<=W-11&&g.trace.every(a=>Math.abs(a-p)>=52));
+    if(!exit)g.trace=[x];
+    g.danger=g.trace.map(a=>column(a,64));
+    wait=.60;
+  }else if(id===3){
+    g.danger=outside(48+g.path[i]*64,64);
+    wait=i===0?1.68:.48;
+  }else if(id===4){
+    g.danger=[];
+    for(let j=0;j<6;j++)for(let k=0;k<3;k++)
+      if((j+k+g.sign+i)%2===0)g.danger.push(rect(j*80,k*52,80,52));
+    wait=i===0 ? .65 : .50;
+  }else if(id===5){
+    const row=(g.sign+i)%2;
+    const home=clamp(Math.round((x-40)/80),0,5);
+    const a=home===0?1:home===5?4:home+(g.rand()<.5?-1:1);
+    const b=home===0?2:home===5?3:2*home-a;
+    g.danger=[];
+    for(let j=0;j<6;j++)for(let k=0;k<2;k++){
+      const shield=(j===a&&k===row)||(j===b&&k!==row);
+      (shield?g.safe:g.danger).push(rect(j*80,k*78,80,78));
+    }
+    wait=.86;
+  }else{
+    g.danger=[column(x,76),rect(0,y-32,W,64)];
+    wait=.66;
+  }
+  g.at=g.since+wait;
+  g.due=g.at+live;
+}
+function walk(g,dx,dy,dt){
+  const d=190*dt/(Math.hypot(dx,dy)||1);
+  g.x=clamp(g.x+dx*d,11,W-11);
+  g.y=clamp(g.y+dy*d,11,H-11);
+}
+function clearance(r,x,y){
+  return Math.hypot(x-clamp(x,r.x,r.x+r.w),y-clamp(y,r.y,r.y+r.h))-8;
+}
+function hurt(g){
+  g.hit=true;g.hp-=10;g.immune=g.t+.2;
+}
+function step(g,dx,dy,dt){
+  // Sample both ends and the midpoint of each short movement during the live part.
+  const x=g.x,y=g.y,t=g.t;
+  walk(g,dx,dy,dt);
+  g.t+=dt;
+  if(g.t+1e-9>=g.at){
+    g.fired=true;
+    const lo=clamp((g.at-t)/dt,0,1),hi=clamp((g.due-t)/dt,0,1);
+    if(!g.hit&&g.t>=g.immune&&[lo,(lo+hi)/2,hi].some(f=>
+      g.danger.some(r=>clearance(r,x+(g.x-x)*f,y+(g.y-y)*f)<=0)))hurt(g);
+  }
+  if(g.t+1e-9>=g.due)next(g);
+}
+const $=id=>document.getElementById(id),ctx=document.querySelector("canvas").getContext("2d");
+ctx.scale(3,3);
+const teal="#a0efe1",gold="#ffc081",red="#ff7067";
+function box(r,color,fill,hatched=false){
+  ctx.save();ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();
+  ctx.fillStyle=fill;ctx.fillRect(r.x,r.y,r.w,r.h);
+  ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.strokeRect(r.x+1,r.y+1,r.w-2,r.h-2);
+  if(hatched){
+    ctx.globalAlpha=.24;ctx.lineWidth=1;
+    for(let x=r.x-r.h;x<r.x+r.w;x+=12){
+      ctx.beginPath();ctx.moveTo(x,r.y+r.h);ctx.lineTo(x+r.h,r.y);ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function draw(g){
+  ctx.fillStyle="#0d1319";ctx.fillRect(0,0,W,H);
+  ctx.font="bold 16px system-ui";ctx.textAlign="center";
+  if(!g.done){
+    const memory=g.id===3&&!g.fired;
+    if(memory&&g.i===0&&g.t<1.08){
+      const n=Math.floor(g.t/.36),cx=48+64*g.path[n];
+      box(column(cx,64),teal,"#31534f");ctx.fillStyle=teal;ctx.fillText(n+1,cx,35);
+    }
+    for(const r of g.extra)box(r,gold,"#ffc08115");
+    for(const r of g.safe){
+      box(r,teal,"#31534f");ctx.fillStyle=teal;ctx.fillText("◆",r.x+40,r.y+25);
+    }
+    if(!memory)for(const r of g.danger){
+      box(r,g.fired?"#fff":red,g.fired?"#a58aff85":"#ff706719",!g.fired);
+      const x=clamp(r.x+r.w/2,6,W-6),y=clamp(r.y+r.h/2,8,H-8);
+      if(g.fired){
+        ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.beginPath();
+        for(let k=0;k<=10;k++){
+          const d=k%2?4:-4;
+          if(r.w>r.h)ctx.lineTo(r.x+k*r.w/10,y+d);
+          else ctx.lineTo(x+d,r.y+k*r.h/10);
+        }
+        ctx.stroke();
+      }else{ctx.fillStyle=red;ctx.fillText("!",x,r.h===H?24:y+6)}
+    }
+    ctx.fillStyle=gold;ctx.fillRect(0,H-3,W*clamp((g.t-g.since)/(g.at-g.since),0,1),3);
+  }
+  ctx.save();ctx.translate(g.x,g.y);ctx.rotate(Math.PI/4);
+  ctx.fillStyle=g.t<g.immune?red:teal;ctx.strokeStyle="#0a2528";ctx.lineWidth=2;
+  ctx.fillRect(-6,-6,12,12);ctx.strokeRect(-6,-6,12,12);ctx.restore();
+  $("hp").textContent="HP "+g.hp+" / 100";
+  $("hint").textContent=(demo?"시범 · ":"")+(g.done?"종료 · 받은 피해 "+(100-g.hp)+" · "+g.due.toFixed(2)+"초":
+    !playing?"시작을 누르면 예고부터 진행합니다.":(g.i+1)+" / "+g.total+"  ·  "+
+    (g.fired?"방전 중":g.id===3?(g.t<1.08?"안전 칸을 기억하세요":"기억한 칸으로 이동"):
+      g.id===1&&g.extra.length?"빨강 먼저, 주황은 다음 타격":"경고"));
+}
+let playing=false,demo=false,game,prev=0;
+const keys=new Set(),touch=new Map();
+function select(id,run,watch=false){
+  keys.clear();touch.clear();playing=run;demo=watch;
+  game=create(id,240,83);
+  $("name").textContent=names[id];$("desc").textContent=descriptions[id];
+  $("start").textContent=watch?"직접 하기":run?"다시 시작":"시작 · Space";
+  [...$("choices").children].forEach((b,i)=>b.setAttribute("aria-pressed",String(id===i)));
+  draw(game);
+}
+names.forEach((name,id)=>{
+  const b=document.createElement("button");b.textContent=name;b.onclick=()=>select(id,false);
+  $("choices").append(b);
+});
+$("start").onclick=()=>select(game.id,true);
+$("demo").onclick=()=>select(game.id,true,true);
+const directions={arrowleft:"left",arrowright:"right",arrowup:"up",arrowdown:"down",w:"up",a:"left",s:"down",d:"right"};
+onkeydown=e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  const key=directions[e.key.toLowerCase()];
+  if(key){e.preventDefault();keys.add(key)}
+  if(e.code==="Space"){e.preventDefault();if(!e.repeat)select(game.id,true)}
+};
+onkeyup=e=>keys.delete(directions[e.key.toLowerCase()]);
+onblur=()=>{keys.clear();touch.clear()};
+for(const b of $("pad").children){
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);touch.set(e.pointerId,b.dataset.key)};
+  b.onlostpointercapture=b.onpointercancel=b.onpointerup=e=>touch.delete(e.pointerId);
+}
+function demoInput(g,dt){
+  if(g.plan?.i!==g.i){
+    let best=Infinity;
+    const plan={i:g.i,at:g.since+.19,x:g.x,y:g.y};
+    if(g.id===3){
+      plan.at=g.since+(g.i===0?1.15:.09);
+      plan.x=48+64*g.path[g.i];
+    }else{
+      for(let x=12;x<=468;x+=6)for(let y=12;y<=144;y+=6){
+        const cost=Math.hypot(x-g.x,y-g.y);
+        if(cost>=best||g.danger.some(r=>clearance(r,x,y)<12))continue;
+        best=cost;plan.x=x;plan.y=y;
+      }
+    }
+    g.plan=plan;
+  }
+  if(g.t<g.plan.at)return [0,0];
+  const axis=d=>Math.abs(d)<dt*95?0:Math.sign(d);
+  return [axis(g.plan.x-g.x),axis(g.plan.y-g.y)];
+}
+function frame(now){
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;
+  if(playing&&dt>0){
+    const held=new Set([...keys,...touch.values()]);
+    const [dx,dy]=demo?demoInput(game,dt):[held.has("right")-held.has("left"),held.has("down")-held.has("up")];
+    step(game,dx,dy,dt);
+    draw(game);if(game.done){playing=false;$("start").textContent=demo?"직접 하기":"다시 시작"}
+  }
+  requestAnimationFrame(frame);
+}
+select(0,false);requestAnimationFrame(frame);
+</script>
+</html>

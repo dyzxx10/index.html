@@ -1,0 +1,3494 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>결투</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --ink:#090e14;
+    --line:#29343d;
+    --muted:#9aaab3;
+    --white:#e6eeef;
+    --stage:856px;
+    --heading:67px;
+    --serif:"Batang","AppleMyungjo","Noto Serif KR",serif;
+    font:15px "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+    color:var(--white);
+    background:var(--ink);
+  }
+  * {box-sizing:border-box;}
+  [hidden] {display:none !important;}
+  body {
+    margin:0; min-height:100svh; padding:22px 26px 26px;
+    display:grid; justify-content:center; align-content:start;
+    grid-template-columns:minmax(0,var(--stage));
+  }
+  button {font:inherit; touch-action:manipulation;}
+  button:focus-visible {outline:1px solid #ccdae1;outline-offset:3px;}
+  .game {position:relative;min-width:0;}
+  .heading,.boss-status,.player-status,.boss-vitals,.phase-label,.player-name,.stock,.command {
+    display:flex;align-items:center;
+  }
+  .heading {height:var(--heading);padding-bottom:14px;gap:12px;}
+  .crest {width:25px;height:28px;color:#d6e3e6;}
+  h1,h2 {margin:0;font-family:var(--serif);font-weight:500;}
+  h1 {font-size:27px;letter-spacing:.09em;}
+  .phase-label {margin-left:auto;color:#a1b3bf;font-size:13px;letter-spacing:.04em;}
+  .phase-label::before,.player-name::before {
+    content:"";width:6px;height:6px;transform:rotate(45deg);background:currentColor;margin-right:10px;
+  }
+  .game[data-phase^="dodge"] .phase-label {color:var(--white);}
+  .battlefield {position:relative;border-top:1px solid var(--line);}
+  .boss-status {min-height:46px;gap:17px;}
+  .boss-name {font-size:15px;white-space:nowrap;letter-spacing:.055em;}
+  .boss-vitals {gap:14px;flex:1;}
+  .stage-number {color:var(--muted);font-size:12px;padding-left:15px;border-left:1px solid var(--line);white-space:nowrap;}
+  .bar,.player-bar {flex:1;height:5px; background:#253039;}
+  .bar-fill,.player-fill {width:100%;height:100%;transition:width .2s;}
+  .bar-fill {background:#879da9;}
+  .player-fill {background:#d4e5e7;}
+  #hpText,#bossHpText {font:13px ui-monospace,"Courier New",monospace;white-space:nowrap;color:#c8d4da;}
+  .canvas-wrap {position:relative;}
+  canvas {display:block;width:100%;height:auto;aspect-ratio:640 / 390;}
+  #execution {position:fixed;inset:0;width:100%;height:100%;z-index:100;touch-action:none;}
+  .dialog {
+    position:absolute;inset:57% 7% 11%;display:flex;align-items:center;justify-content:center;text-align:center;
+    font:clamp(15px,1.9vw,20px)/1.6 var(--serif);letter-spacing:.035em;
+    color:#e3ebee;word-break:keep-all;
+  }
+  .dialog::after {
+    content:"";position:absolute;bottom:7%;width:94px;height:7px;
+    background:linear-gradient(90deg,transparent,#81949f 44%,transparent 44% 56%,#81949f 56%,transparent) center/100% 1px no-repeat;
+  }
+  .dialog::before {
+    content:"";position:absolute;bottom:7%;width:5px;height:5px;transform:translateY(-1px) rotate(45deg);
+    border:1px solid #b3c3cb;
+  }
+  [data-phase="end"] .dialog,[data-phase="phaseReward"] .dialog {flex-direction:column;}
+  [data-phase="end"] .dialog::before,[data-phase="phaseReward"] .dialog::before {
+    content:attr(data-title);font-weight:bold;font-size:1.25em;position:static;
+    width:auto;height:auto;transform:none;border:0;
+  }
+  [data-phase="end"] .dialog::after,[data-phase="phaseReward"] .dialog::after {display:none;}
+  .battle-hint {
+    margin:0;position:absolute;bottom:0;width:100%;min-height:9%;display:grid;place-items:center;
+    text-align:center;color:var(--muted);font-size:13px;padding:0 6px 4px;line-height:1.5;word-break:keep-all;
+  }
+  .player-status {gap:14px;min-height:57px;font-size:14px;border-top:1px solid var(--line);}
+  .player-name {font-weight:600;letter-spacing:.04em;}
+  .player-name::before {height:9px;width:9px;background:#d4e5e7;}
+  .hp-label {color:var(--muted);font-size:11px;}
+  .player-bar {max-width:228px;}
+  .stock {margin-left:auto;gap:7px;color:#c3d1d8;font-size:13px;}
+  .icon {width:22px;height:22px;flex:none;}
+  .stock .icon {width:17px;height:17px;}
+  .commands {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;}
+  .command {
+    position:relative;cursor:pointer;justify-content:center;gap:10px;min-height:53px;padding:6px;
+    font-weight:500;font-size:16px;letter-spacing:.04em;color:#b2c1cb;
+    background:#0e151c;border:1px solid #293640;
+    transition:background .14s,border-color .14s,color .14s;
+  }
+  .command[aria-pressed="true"],.command.primary {
+    color:#f3f7f7;background:#19242d;border-color:#90a6b1;
+  }
+  .command:hover:not(:disabled) {
+    color:white;background:#23323e;border-color:#adbec7;
+  }
+  .command:disabled {color:#65737c;cursor:not-allowed;}
+  .commands[data-mode="act"] .command:not(.primary) {font-size:14px;word-break:keep-all;}
+  .commands > :only-child {grid-column:1/-1;}
+  [data-phase="impact"] .battle-hint {color:#ffdfa6;font-weight:bold;}
+  .controls {margin:18px 0 0;color:#83939f;font-size:12px;text-align:center;}
+  .joystick {
+    display:none;place-items:center;position:relative;
+    width:clamp(116px,min(38vw,22svh),152px);aspect-ratio:1;
+    margin:clamp(6px,calc(12svh - 66px),38px) auto 12px;
+    border-radius:50%;background:#0e151c;box-shadow:inset 0 0 0 1px #40515e;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+    cursor:grab;-webkit-tap-highlight-color:transparent;
+  }
+  .joystick > * {pointer-events:none;}
+  .joystick svg {position:absolute;width:100%;height:100%;color:#83939f;}
+  .stick-grip {
+    width:38%;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;
+    background:#23323e;border:1px solid #90a6b1;box-shadow:0 3px 6px #05090e;
+  }
+  .stick-grip::before {
+    content:"";width:21%;aspect-ratio:1;transform:rotate(45deg);
+    background:#d4e5e7;
+  }
+  .joystick[data-held] {cursor:grabbing;box-shadow:inset 0 0 0 1px #83939f;}
+  .joystick[data-held] .stick-grip {background:#344653;border-color:var(--white);}
+  @media (max-width:680px),(any-pointer:coarse) {
+    .joystick:not([hidden]) {display:grid;}
+  }
+  @media (any-pointer:coarse) {.controls {display:none;}}
+  @media (min-width:1020px) {
+    :root {--stage:clamp(660px,calc((100svh - 284px)*1.64),890px);}
+  }
+  @media (max-height:820px) {
+    :root {--heading:56px;}
+    body {padding-top:14px;padding-bottom:14px;}
+    .player-status {min-height:50px;}
+    .heading {padding-bottom:10px;}
+    .command {min-height:50px;}
+  }
+  @media (min-width:1020px) {
+    /* Reserve the command row so the scene stays put between turns. */
+    body {padding-top:clamp(14px,calc((100svh - var(--stage) * .609375 - 218px) / 2),110px);}
+  }
+  @media (min-width:1020px) and (any-pointer:coarse) {
+    :root {--stage:clamp(580px,calc((100svh - 364px)*1.64),890px);}
+    body {padding-top:clamp(14px,calc((100svh - var(--stage) * .609375 - 378px) / 2),110px);}
+    .joystick {margin-top:6px;}
+  }
+  @media (max-width:680px) {
+    :root {--heading:54px;}
+    body {padding:10px 14px 24px;}
+    h1 {font-size:clamp(18px,5vw,24px);letter-spacing:.06em;}
+    .heading {gap:8px;padding-bottom:6px;}
+    .crest {width:19px;height:22px;}
+    .phase-label {font-size:11px;}
+    .phase-label::before {width:5px;height:5px;margin-right:6px;}
+    .boss-status {gap:10px;min-height:41px;}
+    .boss-name {font-size:12px;letter-spacing:0;}
+    .boss-vitals {gap:8px;}
+    .stage-number {font-size:10px;padding-left:6px;}
+    #hpText,#bossHpText {font-size:11px;}
+    .bar,.player-bar {height:4px;}
+    .dialog {font-size:clamp(12px,3.5vw,16px);line-height:1.45;letter-spacing:0;}
+    .dialog::after,.dialog::before {display:none;}
+    [data-phase="end"] .dialog::before,[data-phase="phaseReward"] .dialog::before {display:block;}
+    .battle-hint {position:static;padding:0 1px 6px;min-height:39px;font-size:11px;}
+    .player-status {min-height:48px;gap:8px;}
+    .player-name {font-size:13px;}
+    .hp-label {display:none;}
+    .stock {font-size:12px;gap:3px;}
+    .commands {gap:6px;}
+    .command {min-height:54px;gap:3px;font-size:13px;flex-direction:column;}
+    .command .icon {width:19px;height:19px;}
+    .commands[data-mode="act"] {grid-template-columns:repeat(2,1fr);}
+    .commands[data-mode="act"] .command:not(.primary) {font-size:12px;min-height:44px;}
+    .controls {font-size:10px;}
+  }
+  @media (max-width:355px) {
+    .boss-status {display:grid;grid-template-columns:1fr auto;gap:6px;padding:7px 0;}
+    .boss-vitals {grid-row:2;grid-column:1/-1;}
+    .stage-number {border:0;}
+    .player-name::before {display:none;}
+  }
+  @media (orientation:landscape) and (max-height:500px) and (min-width:540px),
+         (orientation:landscape) and (any-pointer:coarse) and (min-width:540px) and (max-width:1019px),
+         (orientation:landscape) and (any-pointer:coarse) and (min-width:1020px) and (max-height:739px) {
+    body { padding:6px 12px; }
+    .game { display:grid; grid-template-columns:minmax(0,1fr) minmax(172px,29%); gap:5px 12px; align-items:start; }
+    .heading {grid-column:1 / -1; height:36px; padding:0; }
+    .crest { width:27px;height:30px; }
+    h1 {font-size:20px;}
+    .battlefield {grid-column:1; grid-row:2/span 4; justify-self:center; width:min(100%,max(238px,calc((100svh - 133px)*1.64))); }
+    .player-status,.commands,.controls {grid-column:2; margin:0;}
+    .joystick {
+      grid-column:2;grid-row:3/span 3;align-self:center;
+      width:clamp(112px,38svh,152px);margin:0 auto;
+    }
+    .player-status {display:grid;grid-template-columns:1fr auto; gap:8px 4px; padding:4px;}
+    .player-bar {grid-column:1/-1;grid-row:2;}
+    .player-name,.stock,.command,.commands[data-mode="act"] .command:not(.primary) {font-size:12px;}
+    .stock {margin-left:0;}
+    .hp-label {display:none;}
+    .commands {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .command {min-height:46px;flex-direction:column;gap:2px;}
+    .command .icon {width:16px;height:16px;}
+    .boss-status {min-height:34px;gap:7px;}
+    .boss-name {font-size:12px;}
+    .stage-number,#hpText,#bossHpText {font-size:10px;}
+    .stage-number {white-space:nowrap; padding-left:5px;}
+    .boss-vitals {gap:6px;}
+    .battle-hint {position:static;font-size:10px;min-height:36px;padding:3px;}
+    .dialog {font-size:11px;line-height:1.3;}
+    .dialog::after { display:none; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .bar-fill,.player-fill {transition:none;}
+  }
+  /* DEV_PATTERNS begin */
+  body:has(#practice) {row-gap:26px;}
+  #practice {min-width:0;font-size:13px;position:relative;}
+  #practice h2 {font-size:18px;letter-spacing:.09em;}
+  #practiceInfo {color:var(--muted);font-size:12px;line-height:1.65;margin:16px 0 0;word-break:keep-all;}
+  #practiceGrid {display:grid;grid-template-columns:minmax(0,1fr) 45px 45px;gap:9px 6px;align-items:center;margin-top:18px;}
+  #practiceGrid b {color:var(--muted);font-size:11px;font-weight:500;text-align:center;padding-bottom:3px;}
+  #practiceGrid b:first-child {text-align:left;}
+  .practice-name {display:flex;align-items:center;gap:8px;color:#c7d3db;}
+  .practice-name .icon {filter:grayscale(1);width:18px;height:18px;opacity:.85;}
+  #practiceGrid .command {min-height:40px;padding:2px; font:15px Georgia,serif;}
+  #practiceGrid .command[aria-pressed="true"] {background:#c1d2db;color:var(--ink);}
+  #practiceStop {width:100%;min-height:42px;margin-top:12px;font-size:14px;}
+  .key-guide {margin-top:30px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);}
+  .key-guide div {display:flex;align-items:center;gap:10px;margin:8px 0;font-size:12px;}
+  .key-guide span {margin-right:auto;}
+  kbd {color:#bfd0db;font:12px monospace;}
+  @media (min-width:1020px) {
+    body:has(#practice) {grid-template-columns:minmax(0,var(--stage)) 224px;column-gap:clamp(40px,5vw,88px);}
+    #practice {margin-top:var(--heading);border-top:1px solid var(--line);padding-top:16px;}
+    body:has(#practice) .controls {display:none;}
+  }
+  @media (max-width:1019px) {
+    #practice {border-top:1px solid var(--line);padding-top:18px;}
+    #practice h2 {font-size:16px;}
+    .key-guide {display:none;}
+    #practiceGrid {grid-template-columns:minmax(0,1fr) 23% 23%;gap:6px 10px;margin-top:14px;}
+    #practiceGrid .command {min-height:40px;}
+    #practiceInfo {margin-top:10px;}
+    .game:is([data-phase="dodgeIntro"],[data-phase="dodge"],[data-phase="execution"]) + #practice:has(#practiceStop[hidden]),
+    .game:is([data-phase="dodgeIntro"],[data-phase="dodge"],[data-phase="execution"]) + #practice .practice-frame > :not(#practiceStop) {display:none;}
+  }
+  /* DEV_PATTERNS end */
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
+<defs>
+  <symbol id="icon-fight" viewBox="0 0 24 24">
+    <path d="M7.5 13.6 17.8 3.3 21.5 2.5 20.7 6.2 10.4 16.5M5 12l7 7M8.5 15.5 3 21M2 19.5l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-act" viewBox="0 0 24 24">
+    <path d="M4 20.5 5.4 16C-2 9 5 3.5 12 3.5S22 7 22 10.5 18 18 12 18L9 17.7Z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/>
+    <path d="M8 11h.1M12 11h.1M16 11h.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-item" viewBox="0 0 24 24">
+    <path d="M8 3h8M10 3v5C10 10 5 11 5 16 5 24 19 24 19 16 19 11 14 10 14 8V3M9 6h6M6 15q3-2 6 0t6 0" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-mercy" viewBox="0 0 24 24">
+    <path d="M12 20.5C10 18 2 13 2 8.7 2 3 9.5 2 12 7 14.5 2 22 3 22 8.7 22 13 14 18 12 20.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-star" viewBox="0 0 24 24" shape-rendering="crispEdges">
+    <path fill="#151029" d="M11 1h2V2H12V3H11V5H10V7H9V8H8V9H2v1H3v1H4v1H5v1H6v1H7v3H6v3H5v1H7v1H4V20H5V17H6V14H5V13H4V12H3V11H2V10H1V9H2V8H8V7H9V5h1V3h1ZM13 3h1V5h1V7h1V8h6V9h1v1H22v1H21v1H20v1H19v1H18v3h1v3h1v2H17V21h2V20H18V17H17V14h1V13h1V12h1V11h1V10h1V9H16V8H15V7H14V5H13ZM11 18h2v1h2v1h2v1H15V20H13V19H11v1H9v1H7V20H9V19h2Z"/>
+    <path fill="#b58538" d="M17 17h1v1H17ZM13 18h1v1H13ZM15 19h2v1h2v1H17V20H15Z"/>
+    <path fill="#ea9f35" d="M14 7h1V8h1V9H15V8H14ZM20 10h1v1H20v1H19v1H18v1H17v4h1v2H17V18H16V14h1V13h1V12h1V11h1ZM6 13H7v1H8v1H7V14H6ZM13 17h1v1h1v1H14V18H13ZM10 18h1v1H10ZM8 19H9v1H8ZM6 20H7v1H6Z"/>
+    <path fill="#ffcc57" d="M13 5h1V7H13ZM14 8h1V9h5v2H19v1H18v1H17v1H16v4h1v1H15V18H14V17H13v1H10v1H8v1H6v1H5V20H6V19H7V18H9V17h1V16h1V15h2V14h1V13h1V12h1V10H15V9H14ZM21 9h1v1H21ZM4 11H6v1H7v1H8v1H9v1H8v1H7V15H8V14H7V13H5V12H4Z"/>
+    <path fill="#ffe979" d="M12 3h1V7h1V9h1v1h1v2H15v1H14v1H13v1H11v1H10v1H9v1H7v1H6V17H7V16H8V15H9V13H8V12H7V11H6V10h4V7h1V5h1ZM3 9H4v1H3ZM20 9h1v1H20Z"/>
+    <path fill="#fffbc6" d="M12 2h1V3H12V5H11V7H10v3H6v1H7v1H8v1H9v1H8V13H7V12H6V11H3V10H4V9H8V8H9V7h1V5h1V3h1ZM2 9H3v1H2Z"/>
+  </symbol>
+  <symbol id="icon-bolt" viewBox="0 0 24 24" shape-rendering="crispEdges">
+    <path fill="#100c29" d="M14 1h8V3H21V4H20V5H19V6H18V7H17V8H16V9h5v2H20v1H19v1H18v1H17v1H16v1H15v1H14v1H13V17h1V16h1V15h1V14h1V13h1V12h1V11h1V10H15V8h1V7h1V6h1V5h1V4h1V3h1V2H14V3H13V4H12V5H11V6H10V7H9V8H8V9H7v1H6v1H5v1H4v2H9v2H8v2H7v1H6v2H7v1H6v1H4V21H5v1H6V21H5V19H6V18H7V16H8V15H4V14H3V12H4V11H5V10H6V9H7V8H8V7H9V6h1V5h1V4h1V3h1V2h1ZM9 13h1v1H9ZM11 18h1v1H11ZM9 19h1v1H9v1H8V20H9Z"/>
+    <path fill="#63caff" d="M20 2h1V3H20V4H19V5H18V6H17V7H16V8H15v2H13V9h1V8h1V7h1V6h1V5h1V4h1V3h1ZM19 10h1v1H19v1H18v1H17v1H16v1H15v1H14v1H13v1H11v1H9v1H8v1H7V20H8V19H9V18h2V17h1V16h1V15h1V14h1V13h1V12h2V11h1ZM4 13H9v1H4Z"/>
+    <path fill="#a4f5ff" d="M15 2h5V3H19V4H18V5H17V6H16V7H15V8H14V9H13v1h6v1H18v1H16v1H15v1H14v1H13v1H12v1H11v1H9v1H8v1H7v1H6v1H5V21H6V19H7V18H8V16H9V14h1V13h1V12H8v1H5V12H6V11H7V10H8V9H9V8h1V7h1V6h1V5h1V4h1V3h1Z"/>
+    <path fill="#eaffff" d="M14 2h1V3H14V4H13V5H12V6H11V7H10V8H9V9H8v1H7v1H6v1H5v1H4V12H5V11H6V10H7V9H8V8H9V7h1V6h1V5h1V4h1V3h1ZM8 12h3v1H8Z"/>
+  </symbol>
+  <symbol id="icon-chain" viewBox="0 0 24 24" shape-rendering="crispEdges">
+    <path fill="#100d27" d="M14 1h7V2h1V3h1V8H22V9H21v1H20v1H19v1H18v5H17v1H16v1H15v1H14v1H13v1H12v1H4V22h8V21h1V20h1V19h1V18h1V17h1V13H14v3H13v1H12v1H11v1H10v1H6V19h4V18h1V17h1V16h1V15H12v1H10v1H8V16h2V15h2V14h1V13h1V12h2V11h3V10h1V9h1V8h1V3H21V2H14V3H13V4H12V5H11V6H10V7H9v5h1v1H9v1H8v2H6v3H5V16H6V15H7V14H8V13H9V12H5v1H4v1H3v1H2v5H3v1H4v1H3V21H2V20H1V15H2V14H3V13H4V12H5V11H8V7H9V6h1V5h1V4h1V3h1V2h1ZM16 4h3V7H18V8H17V9H14v1H13v1H12v1H11V11h1V8h1V9h1V8h3V7h1V5H16V6H15V7H14V8H13V7h1V6h1V5h1Z"/>
+    <path fill="#8974bf" d="M21 4h1V8H21V9H20v1H19v1H16v1H15V11h1V10h2V9h1V8h2ZM14 5h1V6H14V7H13V8H12v3H11V8h1V7h1V6h1ZM13 12h1v1H13v1H12v1H11V14h1V13h1ZM15 13h2v4H16v1H15v1H14v1H13v1H12v1H6V21h5V20h1V19h1V18h1V17h1ZM6 14H7v1H6v1H5v3H6v1H5V19H4V16H5V15H6Z"/>
+    <path fill="#b3a5d8" d="M16 3h5V8H19V9H18v1H16v1H15v1H14V11h1V10h1V9h1V8h1V7h1V4H16V5H14V6H13V7H12V8H11v4H9V10h1V8h1V7h1V6h1V5h1V4h2ZM14 9h1v1H14ZM12 12h1v1H12v1H11v1H10v1H8V15h2V14h1V13h1ZM6 13H8v1H6v1H5v1H4v3H5v1h5V19h1V18h1V17h1V16h1V13h1v4H14v1H13v1H12v1H11v1H6v1H4V20H3V16H4V15H5V14H6Z"/>
+    <path fill="#f1ddff" d="M14 2h7V3h1V4H21V3H16V4H14V5H13V6H12V7H11V8H10v2H9V7h1V6h1V5h1V4h1V3h1ZM15 9h1v1H15v1H14v1H12v1H11v1H10v1H8V14H9V13h1V12h2V11h1V10h2ZM5 12H9v1H6v1H5v1H4v1H3v4H4v1H3V20H2V15H3V14H4V13H5Z"/>
+  </symbol>
+  <symbol id="icon-echo" viewBox="0 0 24 24" shape-rendering="crispEdges">
+    <path fill="#100d27" d="M12 1h2V2h1V3h1V4h1V5h1V8H17V9H16v1H15V9h1V8h1V5H16V4H15V3H14V2H12V3H11V4H10V5H9V8H8v6H9v1h1v1H9v1H8v1H7v1h3v1H8v1H7v1H6V21H7V19H5v1H4v1H3v1H5v1H2V21H3V20H4V19H5V18H7V17H8V16H9V15H7V13H6v1H5v1H4v1H2V9H3v6H4V14H5V13H6V12H7V8H8V5H9V4h1V3h1V2h1ZM4 6H6V7H7V8H6V7H4V9H3V7H4ZM13 10h1v1H13v1h2v1H13v1H11v1H10V14h1V13h2V12H12V11h1ZM17 10h2v1h1v1h1v1h1v2H21v1H19V15h2V13H20V12H19V11H17v1H15V11h2ZM10 12h1v1H10v1H9V13h1ZM16 16h2v1H16ZM13 17h2v1h6v1h1v1H21v1H20v1H17V21h3V20h1V19H15v1H13v1H11v1h5v1H10V21h1V20h2V19h2V18H13ZM10 18h2v1H10Z"/>
+    <path fill="#7e4aab" d="M16 5h1V8H16V9H15v1H13v1H12v1H10v1H9v1H8V13H9V12h1V11h1V10h1V9h3V8h1ZM6 11H7v1H6v1H5v1H4v1H3V14H4V13H5V12H6ZM20 14h1v1H20ZM17 15h2v1H17ZM14 16h2v1H14ZM11 17h2v1H11ZM8 18h2v1H8ZM19 20h1v1H19ZM5 21H6v1H5ZM15 21h2v1H15Z"/>
+    <path fill="#c570e7" d="M15 4h1V8H15V9H12v1H11v1H10v1H9v1H8V11H9V10h1V9h1V8h2V7h1V6h1ZM6 8H7v3H6v1H5v1H4v1H3V13H4V11H5V10H6ZM19 12h1v1h1v1H20v1H17v1H14v1H11v1H9V17h2V16h2V15h2V14h4ZM7 18H8v1H7ZM18 19h3v1H19v1H16V20h2ZM6 20H7v1H6ZM4 21H5v1H4ZM11 21h1v1H11ZM13 21h2v1H13Z"/>
+    <path fill="#ef9ff8" d="M14 3h1V6H14V7H13V8H11V9H10v1H9v1H8V10H9V9h1V7h2V6h1V4h1ZM5 7H6v3H5v1H4V9H5ZM18 11h1v3H15v1H13v1H11v1H10V16h1V15h2V14h2V13h2V12h1ZM3 12H4v1H3ZM8 17H9v1H8ZM6 19H7v1H6v1H5V20H6ZM16 19h2v1H16v1H15V20h1ZM3 21H4v1H3ZM12 21h1v1H12Z"/>
+    <path fill="#f6defb" d="M13 2h1V4H13V6H12V7H10V9H9v1H8V9H9V6h2V5h1V4h1ZM4 8H5V9H4v3H3V9H4ZM17 11h1v1H17v1H15v1H13v1H11v1H10v1H9V16h1V15h1V14h2V13h2V12h2ZM5 19H6v1H5v1H4V20H5ZM15 19h1v1H15v1H13V20h2Z"/>
+    <path fill="#ffffff" d="M12 2h1V4H12V5H11V6H9V5h1V4h1V3h1ZM4 7H5V8H4ZM8 8H9V9H8Z"/>
+  </symbol>
+  <symbol id="icon-vortex" viewBox="0 0 24 24" shape-rendering="crispEdges">
+    <path fill="#100d27" d="M10 0h7V1h2V2h1V3h1V4h1V6H19V5H17V4H11V5H8V6H7V7H6v7H7v1H8v1h7v1H8V16H7V15H6V14H5V7H6V6H7V5H8V4h3V3h7V4h2V5h1V4H20V3H19V2H17V1H10V2H7V3H5V4H4V5H3V7H2v7H3v2H4v1H5v1H7v1h6v1H12v1H11v1h2v1H8V21h3V20H7V19H5V18H4V17H3V16H2V14H1V7H2V5H3V4H4V3H5V2H7V1h3ZM12 5h3V6h3V7h1V8h1V9h1v2h1v5H21v1H20v1H19v1H18v1H16v1H14v1H13V21h1V20h2V19h2V18h1V17h1V16h1V11H20V9H19V8H18V7H15V6H12V7H9V8H8v5H9v1h4v1H9V14H8V13H7V8H8V7H9V6h3ZM11 9h4v1h1v1h1v4H16v1H15V15h1V11H15v2H14v1H13V13h1V11h1V10H14v1H12v1H10V10h1v1h1V10H11Z"/>
+    <path fill="#876edf" d="M15 16h1v1H15ZM6 17H7v1H6ZM9 18h4v1H9ZM13 20h1v1H13v1H12V21h1Z"/>
+    <path fill="#ad94ff" d="M13 8h2V9h2v1h1v1h1v6H18v1H17v1H16v1H13v1H12v1H11V21h1V20h1V18H9v1H7V17H6v1H5V17H4V16H3V14H2V13H4v1H5v1H6v1H8v1h8V15h1V11H16V10H15V9H13ZM10 9h1v1H10v2H9v1h4v1H9V13H8V12H9V10h1ZM4 11H5v2H4ZM12 11h1v1h1v1H13V12H12Z"/>
+    <path fill="#8ccaf9" d="M7 2H8V3h3V4H8V5H7V6H6V7H5v4H4v2H5v1H6v1H7v1H6V15H5V14H4V13H2V11H3V7H4V6H6V5H7V4H8V3H7ZM11 2h8V3h1V4h1V5H20V4H18V3H11ZM5 3H6V4H5V5H4V6H3V5H4V4H5ZM9 7h1V8h3V9H10v1H9v2h4v1H9V12H8V8H9V9h1V8H9ZM14 7h4V8h1V9h1v2h1v5H20v1H19v1H18v1H17V18h1V17h1V11H18V10H17V9H15V8H14ZM13 11h1v1H13Z"/>
+    <path fill="#95f9fd" d="M10 1h7V2H11V3H8V4H7V5H6V6H4V7H3v4H2V7H3V6H4V5H5V4H6V3H8V2h2ZM12 6h3V7H14V8H10V9H9V8h1V7h2Z"/>
+  </symbol>
+</defs>
+</svg>
+
+<main class="game" aria-label="결투 보스전">
+  <header class="heading">
+    <svg class="crest" viewBox="0 0 28 28" aria-hidden="true">
+      <path fill="currentColor" d="M18.3 2.7A11 11 0 1 0 25 16A12 12 0 1 1 18.3 2.7M13 7Q13.5 13 18 14Q13.5 14.5 13 21Q12.5 14.5 8 14Q12.5 13 13 7"/>
+    </svg>
+    <h1>결투</h1>
+    <div id="phaseLabel" class="phase-label">탐험가의 턴</div>
+  </header>
+  <section class="battlefield" aria-label="전투 장면">
+    <div class="boss-status">
+      <span class="boss-name">녹스</span>
+      <div class="boss-vitals">
+        <div class="bar" aria-hidden="true"><div id="bossFill" class="bar-fill"></div></div>
+        <span id="bossHpText" aria-label="보스 체력">380 / 380</span>
+      </div>
+      <span id="stageNumber" class="stage-number">1페이즈</span>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="battle" aria-label="전투 화면"></canvas>
+      <div id="dialog" class="dialog" aria-live="polite">달빛이 기사의 검 끝에 모인다.</div>
+    </div>
+    <p id="battleHint" class="battle-hint" aria-live="polite">전투 행동을 선택하세요.</p>
+  </section>
+  <div class="player-status">
+    <span class="player-name">탐험가</span><span class="hp-label">HP</span>
+    <div class="player-bar" aria-hidden="true"><div id="playerFill" class="player-fill"></div></div>
+    <span id="hpText">100 / 100</span>
+    <span class="stock"><svg class="icon" aria-hidden="true"><use href="#icon-item"/></svg><span id="itemText">회복약 × 2</span></span>
+  </div>
+  <nav id="commands" class="commands" aria-label="전투 행동"></nav>
+  <div id="joystick" class="joystick" role="group" aria-label="회피 조이스틱. 원하는 방향으로 밀어서 이동" hidden>
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-opacity=".25"/>
+      <path fill="currentColor" d="M50 3l3 5h-6z M97 50l-5 3v-6z M50 97l-3-5h6z M3 50l5-3v6z"/>
+    </svg>
+    <span class="stick-grip" aria-hidden="true"></span>
+  </div>
+  <p class="controls">방향키 / WASD로 선택·이동 · Enter / Space로 확인</p>
+</main>
+<!-- DEV_PATTERNS begin -->
+<aside id="practice" aria-label="개발용 패턴 선택">
+  <section class="practice-frame">
+    <h2>패턴 연습</h2>
+    <div id="practiceGrid"><b>공격 패턴</b><b>1페이즈</b><b>2페이즈</b></div>
+    <p id="practiceInfo" aria-live="polite"></p>
+    <button id="practiceStop" class="command" hidden>연습 종료</button>
+  </section>
+  <section class="key-guide">
+    <div><span>선택 · 이동</span><kbd>방향키</kbd><kbd>WASD</kbd></div>
+    <div><span>확인 · 타격</span><kbd>Enter</kbd><kbd>Space</kbd></div>
+    <div><span>명령 바로 선택</span><kbd>1 – 4</kbd></div>
+    <div><span>행동 메뉴 닫기</span><kbd>Esc</kbd></div>
+  </section>
+</aside>
+<!-- DEV_PATTERNS end -->
+<canvas id="execution" hidden aria-hidden="true"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById("battle");
+  const ctx = canvas.getContext("2d");
+  const execution = document.getElementById("execution");
+  const executionCtx = execution.getContext("2d");
+  const dialog = document.getElementById("dialog");
+  const commands = document.getElementById("commands");
+  const hint = document.getElementById("battleHint");
+  const game = document.querySelector(".game");
+  const phaseLabel = document.getElementById("phaseLabel");
+  const joystick = document.getElementById("joystick");
+  const grip = joystick.querySelector(".stick-grip");
+  const stick = { pointer: null, x: 0, y: 0 };
+  const keys = new Set();
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const WIDTH = 640, HEIGHT = 390;
+  const PLAYER_INVULNERABILITY_DURATION = .2;
+  const player = { hp: 100, maxHp: 100, x: 0, y: 0, r: 8, items: 2, invulnerableUntil: 0 };
+  const BOSS_MAX_HP = 380;
+  const boss = { hp: BOSS_MAX_HP, maxHp: BOSS_MAX_HP };
+  const arena = { x: 80, y: 198, w: 480, h: 156 };
+  const panel = { x: 40, y: 220, w: 560, h: 134 };
+  const LIGHTNING_LANES = 16;
+  const LIGHTNING_SWEEP_LANES = 8;
+  const LIGHTNING_CROSS_LANES = 9;
+  const LIGHTNING_CROSS_ROUTE = Array.from({ length: LIGHTNING_CROSS_LANES }, (_, lane) => {
+    const opposite = LIGHTNING_CROSS_LANES - 1 - lane;
+    return lane === opposite ? [lane] : [lane, opposite];
+  });
+  const LIGHTNING_CROSS_INTERVAL = .36;
+  const LIGHTNING_SWEEP_STEPS = 8;
+  let previousSweepRoute = null;
+  const PATTERNS_PER_PHASE = 5;
+  const PHASE_TWO_POTIONS = 3;
+  const LIGHTNING_SHAKE_DURATION = .12;
+  const GIANT_STAR_SHAKE_DURATION = .30;
+  const STAR_CLEAR_PAUSE = .45;
+  const CHAIN_TRACK_DURATION = .35;
+  const CHAIN_AIM_PAUSE = .2;
+  const CHAIN_SHOT_INTERVAL = .022;
+  const ENHANCED_CHAIN_SHOT_INTERVAL = .030;
+  const CHAIN_FIRE_START = CHAIN_TRACK_DURATION + CHAIN_AIM_PAUSE;
+  const CHAIN_REPEAT_PAUSE = .08;
+  const CHAIN_ROUND_SHOTS = [8, 8, 9, 10, 11, 12, 13, 15];
+  const CHAIN_EXTEND_DURATION = .11;
+  const CHAIN_RETRACT_DURATION = .22;
+  const CHAIN_SLAM_DURATION = .105;
+  const CHAIN_START_SPEED = .30;
+  const CHAIN_END_SPEED = 1.30;
+  const ECHO_SHARD_RADIUS = 11;
+  const ECHO_FIRST_SHARD = .75;
+  const ECHO_SHARD_INTERVAL = .55;
+  const ECHO_SHARD_LIFETIME = 3.2;
+  const ECHO_WARNING_DURATION = .65;
+  const ECHO_SHARD_DAMAGE = 8;
+  const VORTEX_WARNING = .72;
+  const VORTEX_ORBITERS = 9;
+  const vortexSpins = [2.6, 2.8, 3, 2.9, 3.25, 3.4];
+  const lightningGroups = [
+    [0, 2, 4, 6, 8, 10, 12, 14],
+    [1, 3, 5, 7, 9, 11, 13, 15]
+  ];
+  let phase = "menu", menuIndex = 0, commandMode = "main";
+  const PERFECT_TIME = .05, HIT_TIME = .16, BAR_SPEED = 1.04;
+  const WEAK_TIME = .025, NORMAL_FINISH = 12;
+  let strikes = [];
+  let turnCount = 0, mercy = 0, lastTime = 0;
+  let phaseElapsed = 0, outcome = "";
+  let transitionTimer = 0, transitionAction = null, attackFx = null;
+  let dodgeIntroTimer = 0, lightning = null, starPattern = null, chainPattern = null;
+  let echoPattern = null, vortexPattern = null;
+  const mainActions = [
+    { label: "전투", run: startFight },
+    { label: "행동", run: showActs },
+    { label: "아이템", run: useItem },
+    { label: "자비", run: spare }
+  ];
+  const actActions = [
+    { label: "이름을 묻는다", run: () => doAct("“녹스.” 투구 너머로 나지막한 대답이 들린다.") },
+    { label: "투구를 칭찬한다", run: () => doAct("녹스가 투구의 흠집을 쓸어 본다. 검을 쥔 손에서 힘이 빠진다.") },
+    { label: "길을 열어 달라", run: () => doAct("“저 너머에도 달이 뜨는가?” 녹스가 성문 쪽을 돌아본다.") },
+    { label: "← 돌아가기", run: () => { commandMode = "main"; menuIndex = 1; renderCommands(); } }
+  ];
+
+  const patternNames = ["별", "낙뢰", "사슬", "되울림", "쌍극 회오리"];
+  const patternIcons = ["star", "bolt", "chain", "echo", "vortex"];
+  function makeIcon(key) {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS(icon.namespaceURI, "use");
+    icon.setAttribute("class", "icon");
+    icon.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", "#icon-" + key);
+    icon.append(use);
+    return icon;
+  }
+
+  // DEV_PATTERNS begin
+  const practice = document.getElementById("practice");
+  const practiceGrid = document.getElementById("practiceGrid");
+  const practiceStop = document.getElementById("practiceStop");
+  let savedBattle = null;
+  function updatePracticePanel() {
+    const allowed = phase === "menu" || savedBattle !== null;
+    if (savedBattle) phaseLabel.textContent = "연습 · " + phaseLabel.textContent;
+    practiceStop.hidden = !savedBattle;
+    document.getElementById("practiceInfo").textContent = savedBattle
+      ? "다시 누르면 체력 100으로 재시작합니다."
+      : allowed ? "연습 후 원래 전투로 돌아옵니다." : "내 턴에 연습할 수 있습니다.";
+    for (const button of practiceGrid.querySelectorAll("button")) {
+      button.disabled = !allowed;
+      button.setAttribute("aria-pressed", String(!!savedBattle && Number(button.value) === turnCount));
+    }
+  }
+  function stopPractice(result) {
+    if (!savedBattle) return;
+    const remaining = player.hp;
+    turnCount = savedBattle.turn;
+    player.hp = savedBattle.hp;
+    savedBattle = null;
+    clearEnemyPatterns();
+    placePlayer();
+    updateHud();
+    returnToBattleMenu();
+    hint.textContent = `연습 ${result} · 남은 HP ${remaining} · 기존 전투로 돌아왔습니다.`;
+  }
+  practiceStop.onclick = () => stopPractice("종료");
+  patternNames.forEach((name, index) => {
+    const label = document.createElement("span");
+    label.className = "practice-name";
+    label.append(makeIcon(patternIcons[index]), name);
+    practiceGrid.append(label);
+    for (const stage of [1, 2]) {
+      const button = document.createElement("button");
+      button.className = "command";
+      button.textContent = stage === 1 ? "Ⅰ" : "Ⅱ";
+      button.dataset.level = stage;
+      button.setAttribute("aria-label", `${stage}페이즈 ${name} 연습`);
+      button.value = (stage - 1) * PATTERNS_PER_PHASE + index + 1;
+      button.onclick = () => {
+        if (!savedBattle && phase !== "menu") return;
+        savedBattle ??= { turn: turnCount, hp: player.hp };
+        clearMovement();
+        player.hp = player.maxHp;
+        updateHud();
+        turnCount = Number(button.value) - 1;
+        beginEnemyTurn();
+        button.blur();
+        game.scrollIntoView({ block: "nearest" });
+      };
+      practiceGrid.append(button);
+    }
+  });
+  // DEV_PATTERNS end
+
+  function resize() {
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width === pixelWidth && canvas.height === pixelHeight) return;
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+    ctx.setTransform(pixelWidth / WIDTH, 0, 0, pixelHeight / HEIGHT, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+  }
+  function placePlayer() {
+    player.x = arena.x + arena.w / 2;
+    player.y = arena.y + arena.h * .72;
+  }
+  function updateHud() {
+    document.getElementById("playerFill").style.width = `${player.hp / player.maxHp * 100}%`;
+    document.getElementById("hpText").textContent = `${player.hp} / ${player.maxHp}`;
+    document.getElementById("bossFill").style.width = `${boss.hp / boss.maxHp * 100}%`;
+    document.getElementById("bossHpText").textContent = `${boss.hp} / ${boss.maxHp}`;
+    document.getElementById("itemText").textContent = `회복약 × ${player.items}`;
+  }
+  function setPhase(next) {
+    phase = next;
+    phaseElapsed = 0;
+    player.invulnerableUntil = 0;
+    game.dataset.phase = next;
+    const dodgeActive = next === "dodge" || next === "dodgeIntro" || next === "execution";
+    const stage = (dodgeActive || (next === "end" && outcome === "패배")
+      ? turnCount > PATTERNS_PER_PHASE : turnCount >= PATTERNS_PER_PHASE) ? 2 : 1;
+    game.dataset.stage = stage;
+    scenery = skies[stage-1];
+    document.getElementById("stageNumber").textContent = stage + "페이즈";
+    dialog.dataset.title = next === "phaseReward" ? "월식 · 2페이즈" : next === "end" ? outcome : "";
+    phaseLabel.textContent = next === "phaseReward" ? "2페이즈 진입"
+      : next === "execution" ? "사슬의 낙인"
+      : dodgeActive ? patternNames[(turnCount - 1) % PATTERNS_PER_PHASE]
+      : next === "end" ? outcome : next === "fight" ? "공격 타이밍"
+      : next === "impact" ? "공격 결과" : next === "transition" ? "턴 전환" : "탐험가의 턴";
+    dialog.hidden = dodgeActive || next === "fight" || next === "impact" || next === "transition";
+    joystick.hidden = next !== "dodge" && next !== "dodgeIntro";
+    if (joystick.hidden) clearMovement();
+    renderCommands();
+    updatePracticePanel(); // DEV_PATTERNS
+  }
+  function canSpare() { return mercy >= 2 || boss.hp <= 27; }
+  function setMenuIndex(index) {
+    menuIndex = index;
+    [...commands.children].forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+    if (phase === "menu") {
+      hint.textContent = commandMode === "act" ? "대화 후에도 내 턴이 이어집니다."
+        : [canSpare() ? "녹스가 경계를 풀었습니다. 자비를 선택할 수 있습니다." : "세 번 타격하세요. 마지막은 금색 약점을 노리세요.",
+           "녹스와 대화해 경계를 풀어 보세요. 턴을 소모하지 않습니다.",
+           "회복약 하나로 체력을 최대 12 회복합니다. 턴을 소모하지 않습니다.",
+           "검을 거두고 평화롭게 전투를 마칩니다."][index];
+    }
+  }
+  function renderCommands() {
+    commands.dataset.mode = commandMode;
+    const restoreFocus = commands.contains(document.activeElement);
+    const actions = commandMode === "main" ? mainActions : actActions;
+    commands.replaceChildren();
+    commands.hidden = false;
+    const primary = {
+      fight: { label: "타격", run: resolveFight },
+      message: { label: "계속", run: returnToBattleMenu },
+      phaseReward: { label: "계속", run: returnToBattleMenu },
+      end: { label: outcome === "패배" ? "다시 도전" : "다시 시작", run: resetGame }
+    }[phase];
+    if (primary) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "command primary";
+      button.textContent = primary.label;
+      if (phase === "fight") {
+        button.addEventListener("pointerdown", event => {
+          if (event.button === 0 && event.isPrimary && commands.firstElementChild === button) resolveFight();
+        });
+      }
+      button.addEventListener("click", event => {
+        if (primary.run === resolveFight && event.detail > 0) return;
+        if (commands.firstElementChild === button) primary.run();
+      });
+      commands.append(button);
+      if (restoreFocus || phase === "end" || phase === "message" || phase === "phaseReward") {
+        button.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (phase !== "menu") {
+      commands.hidden = true;
+      return;
+    }
+    actions.forEach((action, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "command";
+      button.textContent = action.label;
+      if (commandMode === "main") button.prepend(makeIcon(["fight","act","item","mercy"][index]));
+      button.disabled = commandMode === "main" && index === 3 && !canSpare();
+      button.addEventListener("focus", () => setMenuIndex(index));
+      button.addEventListener("click", () => {
+        if (phase !== "menu" || button.disabled || button.parentElement !== commands) return;
+        setMenuIndex(index);
+        action.run();
+      });
+      commands.append(button);
+    });
+    setMenuIndex(menuIndex);
+    if (restoreFocus) commands.children[menuIndex].focus({ preventScroll: true });
+  }
+  function setDialog(text) { dialog.textContent = text; }
+  function transitionTo(action, delay = .48) {
+    transitionTimer = delay;
+    transitionAction = action;
+    hint.textContent = "";
+    setPhase("transition");
+  }
+  function startFight() {
+    const randomTarget = () => (Math.random() < .5 ? .28 : .60) + Math.random() * .12;
+    const second = randomTarget(), third = randomTarget();
+    const firstTime = .5 / BAR_SPEED;
+    const secondTime = firstTime + .175 + second / BAR_SPEED;
+    strikes = [
+      { time: firstTime, target: .5, power: 12 },
+      { time: secondTime, target: second, power: 13 },
+      { time: secondTime + .25 + third / BAR_SPEED, target: third, power: 20,
+        weakOffset: (Math.random() * 2 - 1) * .09 }
+    ];
+    transitionTo(() => {
+      hint.textContent = "청록색을 노리세요. 3타는 금색 약점에 맞히면 추가 피해!";
+      setPhase("fight");
+    }, .45);
+  }
+  function resolveFight() {
+    if (phase !== "fight") return;
+    const strike = strikes.find(s => s.damage === undefined);
+    const error = Math.abs(phaseElapsed - strike.time);
+    if (error > HIT_TIME + 1e-9) return;
+    if (strike.weakOffset !== undefined) {
+      const weakHit = Math.abs(phaseElapsed - strike.time - strike.weakOffset) <= WEAK_TIME + 1e-9;
+      strike.damage = weakHit ? strike.power : NORMAL_FINISH;
+    } else {
+      const accuracy = (HIT_TIME - error) / (HIT_TIME - PERFECT_TIME);
+      strike.damage = error <= PERFECT_TIME + 1e-9 ? strike.power
+        : Math.max(1, Math.floor(strike.power * accuracy));
+    }
+    strike.hitAt = phaseElapsed;
+    if (!reducedMotion.matches && navigator.vibrate) {
+      const perfect = strike.damage === strike.power;
+      navigator.vibrate(strike === strikes[2] ? (perfect ? [45, 25, 65] : 38) : (perfect ? 24 : 14));
+    }
+    updateCombo();
+  }
+  function updateCombo() {
+    for (const strike of strikes) {
+      if (strike.damage !== undefined) continue;
+      if (phaseElapsed <= strike.time + HIT_TIME + 1e-9) return;
+      strike.damage = 0;
+    }
+    const damage = strikes.reduce((sum, strike) => sum + strike.damage, 0);
+    boss.hp = Math.max(0, boss.hp - damage);
+    updateHud();
+    attackFx = { timer: 1.4, damage };
+    setPhase("impact");
+    const hits = strikes.filter(s => s.damage).length;
+    const finishText = strikes[2].damage === strikes[2].power ? " · 약점 적중"
+      : strikes[2].damage ? " · 일반 타격" : "";
+    setDialog(!hits ? "세 번 모두 빗나갔다." :
+      `${damage === 45 ? "완벽한 3연타!" : hits + "타 명중" + finishText} 총 ${damage} 피해`);
+    hint.textContent = dialog.textContent;
+  }
+  function showActs() {
+    commandMode = "act";
+    menuIndex = 0;
+    setDialog("녹스에게 어떤 말을 건넬까?");
+    renderCommands();
+  }
+  function doAct(text) {
+    mercy = Math.min(2, mercy + 1);
+    showTurnResult(text);
+  }
+  function showTurnResult(text) {
+    setDialog(text);
+    hint.textContent = canSpare() ? "계속하면 바로 자비를 베풀 수 있습니다." : "계속하면 같은 턴에 다른 명령을 선택할 수 있습니다.";
+    setPhase("message");
+  }
+  function useItem() {
+    if (player.items <= 0) {
+      setDialog("가방이 비었다.");
+      return;
+    }
+    if (player.hp === player.maxHp) {
+      setDialog("아직 회복약을 쓸 필요가 없다.");
+      return;
+    }
+    const healed = Math.min(12, player.maxHp - player.hp);
+    player.hp += healed;
+    player.items--;
+    updateHud();
+    showTurnResult(`회복약을 사용했다. HP가 ${healed} 회복됐다.`);
+  }
+  function spare() {
+    if (!canSpare()) {
+      setDialog("녹스는 아직 경계를 풀지 않았다.");
+      return;
+    }
+    finish("자비 성공", "녹스가 검을 거둔다. 달빛 아래 성문이 열린다.");
+  }
+  function clearEnemyPatterns() {
+    execution.hidden = true;
+    lightning = null;
+    starPattern = null;
+    chainPattern = null;
+    echoPattern = null;
+    vortexPattern = null;
+  }
+  function beginEnemyTurn() {
+    commandMode = "main";
+    clearEnemyPatterns();
+    turnCount++;
+    placePlayer();
+    dodgeIntroTimer = .9;
+    hint.textContent = turnCount === PATTERNS_PER_PHASE + 1
+      ? "2페이즈 · 강화된 별 공격이 시작됩니다."
+      : "녹스가 공격을 준비합니다. 마름모를 움직여 피하세요.";
+    setPhase("dodgeIntro");
+  }
+  function startEnemyAttack() {
+    setPhase("dodge");
+    const patternIndex = (turnCount - 1) % PATTERNS_PER_PHASE;
+    const enhanced = turnCount > PATTERNS_PER_PHASE;
+    if (patternIndex === 0) {
+      starPattern = {
+        enhanced,
+        giantPattern: enhanced
+          ? { waves: 16, interval: .10, ring: 18, last: 17, shift: Math.PI * 2 / 54, echo: false }
+          : { waves: 8, interval: .15, ring: 9, last: 9, shift: .24, echo: true },
+        stars: [],
+        normalSpawned: 0,
+        normalTotal: 10,
+        normalBursts: 0,
+        spawnTimer: 0,
+        pendingBursts: [],
+        giantTimer: null,
+        giantSpawned: 0,
+        giantTotal: 1,
+        giantSpawnTimer: 0,
+        giantBursts: 0,
+        finishTimer: null,
+        burstEffects: [],
+        avoidNextNormalBurst: null
+      };
+      hint.textContent = enhanced ? "별 파편이 폭발 지점을 중심으로 돌며 퍼집니다." : "떨어지는 별과 파편을 피하세요.";
+      return;
+    }
+    if (patternIndex === 2) {
+      chainPattern = {
+        enhanced,
+        chains: [],
+        warnings: [],
+        roundTime: 0,
+        repeatIndex: 0,
+        mode: "tracking",
+        launchIndex: 0,
+        finishTimer: .5
+      };
+      hint.textContent = enhanced
+        ? "주황 사슬이 나갈 때 보라 점선의 조준이 고정됩니다."
+        : "위와 옆의 점선을 보고 피하세요. 사슬이 점점 빨라집니다.";
+      return;
+    }
+    if (patternIndex === 3) {
+      echoPattern = createEchoPattern(enhanced);
+      hint.textContent = enhanced ? "첫 반사에서 꺾입니다. 벽의 분홍 점선을 보세요."
+        : "되울림  ·  벽에 튕겨 돌아오는 파편 사이를 빠져나가세요.";
+      return;
+    }
+    if (patternIndex === 4) {
+      vortexPattern = createVortexPattern(enhanced);
+        hint.textContent = enhanced ? "회오리가 중앙을 지나며 파편을 날립니다. 점선을 피하세요."
+          : "핵이 들어오면 중앙에서 위쪽 회오리는 아래로, 아래쪽 회오리는 위로 피하세요.";
+      return;
+    }
+    lightning = { enhanced, mode: "warning", group: 0, strikeIndex: 0, timer: 0, shakeTimer: 0, finaleLanes: [] };
+    setLightningWarning();
+    hint.textContent = "느낌표가 표시된 열에서 벗어나세요.";
+  }
+  function endEnemyTurn() {
+    if (savedBattle) return stopPractice("완료"); // DEV_PATTERNS
+    if (turnCount === PATTERNS_PER_PHASE) {
+      clearEnemyPatterns();
+      player.items += PHASE_TWO_POTIONS;
+      updateHud();
+      setDialog(`회복약 ${PHASE_TWO_POTIONS}개를 받았다. 보유량 ${player.items}개.`);
+      hint.textContent = "계속하면 전투 행동을 선택할 수 있습니다.";
+      setPhase("phaseReward");
+      return;
+    }
+    transitionTo(() => {
+      clearEnemyPatterns();
+      returnToBattleMenu();
+    }, .48);
+  }
+  function returnToBattleMenu() {
+    commandMode = "main";
+    hint.textContent = canSpare() ? "녹스에게 자비를 베풀 수 있습니다." : "전투 행동을 선택하세요.";
+    setDialog("녹스가 검끝을 낮추고 기회를 엿본다.");
+    menuIndex = 0;
+    setPhase("menu");
+  }
+  function finish(result, text) {
+    if (savedBattle) return stopPractice(result); // DEV_PATTERNS
+    outcome = result;
+    clearEnemyPatterns();
+    hint.textContent = "다시 시작하면 체력과 회복약이 초기화됩니다.";
+    setDialog(text);
+    setPhase("end");
+  }
+  function resetGame() {
+    player.hp = player.maxHp;
+    player.items = 2;
+    boss.hp = boss.maxHp;
+    mercy = 0;
+    turnCount = 0;
+    outcome = "";
+    commandMode = "main";
+    menuIndex = 0;
+    clearEnemyPatterns();
+    placePlayer();
+    updateHud();
+    setDialog("달빛이 기사의 검 끝에 모인다.");
+    hint.textContent = "전투 행동을 선택하세요.";
+    setPhase("menu");
+  }
+  function setLightningWarning() {
+    lightning.mode = "warning";
+    lightning.timer = .4;
+    lightning.strikeIndex = 0;
+    lightning.activeStrikes = [];
+  }
+  function triggerPatternImpact(pattern) {
+    pattern.shakeTimer = LIGHTNING_SHAKE_DURATION;
+    if ("vibrate" in navigator) navigator.vibrate(35);
+  }
+  function updateActiveLightningStrikes(dt, previousX, laneCount) {
+    const laneWidth = arena.w / laneCount;
+    for (const strike of lightning.activeStrikes) {
+      const column = lightning.reverseColumns?.[strike.lane];
+      const width = column?.width ?? laneWidth;
+      const laneCenter = (column?.left ?? arena.x + strike.lane * laneWidth) + width / 2;
+      const distance = Math.abs(previousX - laneCenter) - (width / 2 + player.r);
+      const movementTowardLane = Math.sign(laneCenter - previousX) * (player.x - previousX);
+      const enteredOnTime = movementTowardLane > 0 && distance <= movementTowardLane &&
+        dt * distance / movementTowardLane < strike.timer;
+      if (!strike.hitApplied && strike.timer > 0 && (distance <= 0 || enteredOnTime)) {
+        if (damagePlayer(10, strike)) return true;
+      }
+      strike.timer -= dt;
+    }
+    lightning.activeStrikes = lightning.activeStrikes.filter(strike => strike.timer > 0);
+    return false;
+  }
+  function rollLightningSweep(playerX) {
+    const widths = Array(LIGHTNING_SWEEP_STEPS).fill(2);
+    const early = 1 + Math.floor(Math.random() * 3);
+    const lateMin = Math.max(4, early + 2);
+    const late = lateMin + Math.floor(Math.random() * (widths.length - 1 - lateMin));
+    widths[early] = 1;
+    widths[late] = 1;
+
+    // Keep consecutive safe zones overlapping, even when the width changes.
+    const candidates = [];
+    const path = [];
+    function extend(center, direction = 0, turns = 0, low = center, high = center) {
+      const safeWidth = widths[path.length];
+      const safeLane = center - safeWidth / 2;
+      if (safeLane < 0 || safeLane + safeWidth > LIGHTNING_SWEEP_LANES || turns > 3) return;
+      path.push({ safeLane, safeWidth });
+      if (path.length === widths.length) {
+        const repeated = previousSweepRoute?.every((p, i) =>
+          p.safeLane === path[i].safeLane && p.safeWidth === path[i].safeWidth);
+        if (!repeated && turns >= 1 && high - low >= 3) candidates.push(path.slice());
+      } else {
+        const distance = safeWidth === widths[path.length] ? 1 : .5;
+        for (const sign of [-1, 1]) {
+          const next = center + sign * distance;
+          const nextTurns = direction && sign !== direction ? turns + 1 : turns;
+          extend(next, sign, nextTurns, Math.min(low, next), Math.max(high, next));
+        }
+      }
+      path.pop();
+    }
+    const playerLane = (playerX - arena.x) / (arena.w / LIGHTNING_SWEEP_LANES);
+    for (let center = 1; center < LIGHTNING_SWEEP_LANES; center++) {
+      if (Math.abs(center - playerLane) <= 2) extend(center);
+    }
+    previousSweepRoute = candidates[Math.floor(Math.random() * candidates.length)];
+    return previousSweepRoute;
+  }
+  function setLightningSweepWarning(duration) {
+    const step = lightning.sweepStep;
+    const cross = step - LIGHTNING_SWEEP_STEPS;
+    if (cross >= 0) {
+      lightning.sweepLaneCount = LIGHTNING_CROSS_LANES;
+      lightning.sweepLanes = LIGHTNING_CROSS_ROUTE.slice(0, Math.ceil(LIGHTNING_CROSS_LANES / 2)).flat();
+      lightning.sweepSafeWidth = 0;
+    } else {
+      lightning.sweepLaneCount = LIGHTNING_SWEEP_LANES;
+      const { safeLane, safeWidth } = lightning.sweepRoute[step];
+      lightning.sweepSafeLane = safeLane;
+      lightning.sweepSafeWidth = safeWidth;
+      lightning.sweepLanes = Array.from({ length: LIGHTNING_SWEEP_LANES }, (_, lane) => lane)
+        .filter(lane => lane < safeLane || lane >= safeLane + safeWidth);
+    }
+    lightning.warningDuration = duration;
+    lightning.timer = duration;
+    lightning.mode = "sweepWarning";
+  }
+  function fireLightningSweep() {
+    const cross = lightning.sweepStep - LIGHTNING_SWEEP_STEPS;
+    const lanes = cross >= 0 ? LIGHTNING_CROSS_ROUTE[cross] : lightning.sweepLanes;
+    lightning.mode = "sweepStrike";
+    // Carry frame overshoot between bolts, but let the final strike finish in full.
+    lightning.timer = cross >= 0 && cross < LIGHTNING_CROSS_LANES - 1
+      ? LIGHTNING_CROSS_INTERVAL + (cross === 0 ? 0 : lightning.timer) : .18;
+    lightning.activeStrikes = lanes.map(lane => ({ lane, timer: .18, hitApplied: false }));
+    triggerPatternImpact(lightning);
+  }
+  // Clockwise from the top. The two side strikes always face opposite ways.
+  const sectorAxes = [[0,-1], [1,0], [0,1], [-1,0]];
+  const sectorResizeTime = .36;
+  const sectorCueGap = .1;
+  const sectorHitTime = .18;
+  const sectorChipTime = .18;
+  const sectorReturnTime = .32;
+  const sectorPushTime = .14;
+  const sectorPushDistance = 48;
+  const sectorRounds = 3;
+  const markLimit = 5;
+  const sectorSize = 176;
+  const sectorCenter = { x: arena.x + arena.w / 2, y: arena.y + arena.h / 2 };
+  function planSectorWalk(sector) {
+    // Roll once per round, independently of frame rate and the attack directions.
+    let { x, y } = sector.origin;
+    const legs = [];
+    let total = 0;
+    for (let i = 0; i < (chainPattern.enhanced ? 5 : 4); i++) {
+      const dx = x - sectorCenter.x, dy = y - sectorCenter.y;
+      const room = [17 + dy, 22 - dx, 17 - dy, 22 + dx];
+      const choices = [0,1,2,3].filter(dir => {
+        if (room[dir] < 13 || dir === legs[i-1]?.dir) return false;
+        // A turn can double back, but never keep pacing along just one axis.
+        return i < 2 || dir % 2 !== legs[i-1].dir % 2 || dir % 2 !== legs[i-2].dir % 2;
+      });
+      const dir = choices[Math.floor(Math.random() * choices.length)];
+      const [ax, ay] = sectorAxes[dir];
+      const length = 13 + Math.random() * (Math.min(room[dir], 31) - 13);
+      legs.push({ x, y, dir, start: total, length, steps: Math.round(length / 7) });
+      x += ax * length;
+      y += ay * length;
+      total += length;
+    }
+    sector.walk = { legs, total, dir: legs[0].dir, stride: 0, stopped: false };
+  }
+  function moveSectorKnight(sector, progress) {
+    const { walk, origin } = sector;
+    const distance = Math.max(0, Math.min(1, progress)) * walk.total;
+    const leg = walk.legs.find(part => distance <= part.start + part.length);
+    const [ax, ay] = sectorAxes[leg.dir];
+    const along = distance - leg.start;
+    origin.x = leg.x + ax * along;
+    origin.y = leg.y + ay * along;
+    walk.dir = leg.dir;
+    walk.stepLength = leg.length / leg.steps;
+    walk.stride = along / leg.length * leg.steps;
+    walk.stopped = distance === walk.total;
+  }
+  function sectorDepth(origin, dir, x, y) {
+    // Signed distance to a 90-degree cone. Behind both rays the nearest point is Nox.
+    const [ax, ay] = sectorAxes[dir];
+    const px = x - origin.x, py = y - origin.y;
+    const forward = px * ax + py * ay;
+    const side = Math.abs(px * ay - py * ax);
+    return forward < -side ? -Math.hypot(px, py) : (forward - side) * Math.SQRT1_2;
+  }
+  function rollSectorRoute(remainingStarts) {
+    const pick = Math.floor(Math.random() * remainingStarts.length);
+    const [first] = remainingStarts.splice(pick, 1);
+    const side = (first + (Math.random() < .5 ? 1 : 3)) % 4;
+    const opposite = (first + 2) % 4;
+    if (chainPattern.enhanced) {
+      const except = safe => [0, 1, 2, 3].filter(dir => dir !== safe);
+      return [[first], [side], except(first), [opposite], [side], [first], except(opposite)];
+    }
+    return [[first], [side], [first], [(side + 2) % 4], [opposite]];
+  }
+  function showSectorHint() {
+    const { round, marks } = chainPattern.sector;
+    const label = round === 1 ? "첫" : round === sectorRounds ? "마지막" : "다음";
+    const warning = marks === markLimit - 1 ? "한 번 더 맞으면 즉사합니다." : `표식이 ${markLimit}개 쌓이면 즉사합니다.`;
+    hint.textContent = label + " 세트 · " + (chainPattern.enhanced
+      ? "세 방향이 붉으면 빈 곳으로 피하세요. "
+      : "다섯 방향을 기억하세요. ") + warning;
+  }
+  function beginSectorChains() {
+    const remainingStarts = [0, 1, 2, 3];
+    const route = rollSectorRoute(remainingStarts);
+    // Scale both phases from the seven-hit round (5s warning, 3s attack).
+    const attackTime = 3 * route.length / 7;
+    chainPattern.sector = {
+      box: { ...arena }, step: 0, round: 1, route, remainingStarts, marks: 0, lastMark: -1,
+      origin: { ...sectorCenter },
+      cueTime: 5 / 7,
+      pause: .5,
+      // Measure the attack from the first strike through the end of the last.
+      interval: (attackTime - sectorHitTime) / (route.length - 1)
+    };
+    planSectorWalk(chainPattern.sector);
+    chainPattern.mode = "closing";
+    chainPattern.timer = sectorResizeTime;
+    showSectorHint();
+  }
+  function sectorWalls({ origin, box }) {
+    return [origin.y - box.y, box.x + box.w - origin.x,
+            box.y + box.h - origin.y, origin.x - box.x];
+  }
+  function sectorThrust(dirs) {
+    // Opposite fans cancel out on the two three-way strikes.
+    return sectorAxes[dirs.find(dir => !dirs.includes((dir + 2) % 4))];
+  }
+  function updateSectorChains(dt, previousX, previousY) {
+    const previousTimer = chainPattern.timer;
+    chainPattern.timer -= dt;
+    const { sector, mode, timer } = chainPattern;
+    const { box, route, step } = sector;
+    if (mode === "closing" || mode === "opening") {
+      const closing = mode === "closing";
+      const t = reducedMotion.matches ? 1 : 1 - Math.max(0, timer / sectorResizeTime) ** 3;
+      const fractionX = (player.x - box.x - 11) / (box.w - 22);
+      const fractionY = (player.y - box.y - 11) / (box.h - 22);
+      const amount = closing ? t : 1 - t;
+      box.w = arena.w + (sectorSize - arena.w) * amount;
+      box.h = arena.h + (sectorSize - arena.h) * amount;
+      box.x = sectorCenter.x - box.w / 2;
+      box.y = sectorCenter.y - box.h / 2;
+      player.x = box.x + 11 + fractionX * (box.w - 22);
+      player.y = box.y + 11 + fractionY * (box.h - 22);
+      if (timer <= 0) {
+        chainPattern.mode = closing ? "sectorAim" : "done";
+        chainPattern.timer = sector.cueTime;
+      }
+      return false;
+    }
+    if (mode === "sectorBreak") {
+      if (timer <= 1e-9) {
+        chainPattern.mode = "sectorAim";
+        chainPattern.timer += sector.cueTime;
+      }
+      return false;
+    }
+    if (mode === "sectorAim" || mode === "sectorPause") {
+      if (mode === "sectorAim") {
+        // In phase two the last cue clears before its slot ends. Plant both feet then.
+        const elapsed = (step + 1) * sector.cueTime - timer;
+        const duration = route.length * sector.cueTime - (chainPattern.enhanced ? sectorCueGap : 0);
+        moveSectorKnight(sector, elapsed / duration);
+      }
+      if (timer > 1e-9) return false;
+      if (mode === "sectorAim") {
+        sector.step++;
+        if (sector.step < route.length) {
+          chainPattern.timer += sector.cueTime;
+        } else {
+          sector.step = 0;
+          chainPattern.mode = "sectorPause";
+          chainPattern.timer += sector.pause;
+        }
+        return false;
+      }
+      chainPattern.mode = "sectorHit";
+      sector.nextHit = phaseElapsed + sector.interval + timer;
+      chainPattern.timer = sectorHitTime + timer;
+      sector.hitApplied = false;
+      return false;
+    }
+    if (!sector.hitApplied) {
+      const { origin } = sector;
+      const live = Math.min(1, Math.max(0, (timer + dt) / dt));
+      const endX = previousX + (player.x - previousX) * live;
+      const endY = previousY + (player.y - previousY) * live;
+      // At shared edges, push toward the occupied sector and apply the hit only once.
+      let impact = null, best = -Infinity;
+      const atTip = pointToSegmentDistance(origin.x,origin.y,previousX,previousY,endX,endY) <= player.r;
+      for (const dir of route[step]) {
+        const depth = sectorDepth(origin, dir, endX, endY);
+        if (depth > best && (atTip || depth >= -player.r || sectorDepth(origin, dir, previousX, previousY) >= -player.r)) {
+          impact = sectorAxes[dir];
+          best = depth;
+        }
+      }
+      if (impact) {
+        const [ax, ay] = impact;
+        if (damagePlayer(10, sector)) return true;
+        if (sector.hitApplied) {
+          sector.push = { ax, ay, remaining: sectorPushTime };
+          chainPattern.slam = null;
+          if (navigator.vibrate) navigator.vibrate([55, 20, 45]);
+        }
+      }
+    }
+    const contact = sectorHitTime - CHAIN_EXTEND_DURATION;
+    if (timer <= contact && previousTimer > contact && !reducedMotion.matches) {
+      // Keep the old fan geometry while the next route is rolled or the arena opens.
+      const last = step === route.length - 1;
+      sector.impact = { dirs: route[step], walls: sectorWalls(sector), at: phaseElapsed,
+                        returnAt: last ? phaseElapsed + timer : null };
+      if (!sector.hitApplied) {
+        const [x, y] = sectorThrust(route[step]);
+        chainPattern.slam = { age: 0, x, y, strength: 11 };
+        if (navigator.vibrate) navigator.vibrate(35);
+      }
+    }
+    if (timer <= 1e-9) {
+      sector.step++;
+      if (sector.step < route.length) {
+        chainPattern.mode = "sectorPause";
+        chainPattern.timer = sector.nextHit - phaseElapsed;
+      } else if (sector.round < sectorRounds) {
+        sector.round++;
+        sector.step = 0;
+        sector.route = rollSectorRoute(sector.remainingStarts);
+        planSectorWalk(sector);
+        chainPattern.mode = "sectorBreak";
+        chainPattern.timer = .7 + timer;
+        showSectorHint();
+      } else {
+        chainPattern.mode = "opening";
+        chainPattern.timer = sectorResizeTime;
+      }
+    }
+    return false;
+  }
+  function warnReverseLightning(step) {
+    const returning = step % 2 === 1;
+    if (!returning) lightning.lockX = player.x;
+    const left = lightning.lockX - 48, right = lightning.lockX + 48;
+    const columns = [];
+    function addSpan(start, end) {
+      const count = Math.ceil((end - start) / 96);
+      if (count <= 0) return;
+      const width = (end - start) / count;
+      for (let i = 0; i < count; i++) columns.push({ left: start + i * width, width });
+    }
+    if (returning) {
+      addSpan(arena.x, left);
+      addSpan(right, arena.x + arena.w);
+    } else {
+      addSpan(Math.max(arena.x, left), Math.min(arena.x + arena.w, right));
+    }
+    lightning.reverseColumns = columns;
+    lightning.reverseStep = step;
+    lightning.mode = "reverseWarning";
+    lightning.warningDuration = returning ? .48 : .66;
+    lightning.timer = (step ? lightning.timer : 0) + lightning.warningDuration;
+    hint.textContent = returning ? "역전 낙뢰 · 방금 번개가 친 자리로 돌아오세요!"
+      : "역전 낙뢰 · 번개를 피하고, 꺼지면 그 자리로 돌아오세요.";
+  }
+  function updateLightning(dt, previousX) {
+    if (!lightning) return false;
+    lightning.shakeTimer = Math.max(0, lightning.shakeTimer - dt);
+    lightning.timer -= dt;
+
+    if (lightning.mode === "reverseWarning") {
+      if (lightning.timer <= 1e-9) {
+        lightning.mode = "reverseStrike";
+        lightning.timer += .18;
+        lightning.activeStrikes = lightning.reverseColumns.map((_, lane) =>
+          ({ lane, timer: lightning.timer, hitApplied: false }));
+        triggerPatternImpact(lightning);
+      }
+      return false;
+    }
+    if (lightning.mode === "reverseStrike") {
+      if (updateActiveLightningStrikes(dt, previousX, lightning.reverseColumns.length)) return true;
+      if (lightning.timer <= 1e-9) {
+        lightning.activeStrikes = [];
+        if (lightning.reverseStep === 5) lightning.mode = "done";
+        else warnReverseLightning(lightning.reverseStep + 1);
+      }
+      return false;
+    }
+    if (lightning.mode === "sweepWarning") {
+      if (lightning.timer <= 0) fireLightningSweep();
+      return false;
+    }
+    if (lightning.mode === "sweepStrike") {
+      if (updateActiveLightningStrikes(dt, previousX, lightning.sweepLaneCount)) return true;
+      if (lightning.timer <= 0) {
+        lightning.sweepStep++;
+        const cross = lightning.sweepStep - LIGHTNING_SWEEP_STEPS;
+        if (cross < 0) setLightningSweepWarning(.58);
+        else if (cross === LIGHTNING_CROSS_LANES) lightning.mode = "done";
+        else if (cross === 0) {
+          hint.textContent = "양쪽에서 낙뢰가 옵니다. 번개가 꺼진 칸으로 피하세요.";
+          setLightningSweepWarning(.90);
+        } else fireLightningSweep();
+      }
+      return false;
+    }
+    if (lightning.mode === "finaleOddWarning" && lightning.timer <= 0) {
+      lightning.mode = "finaleOddStrike";
+      lightning.timer = .16;
+      lightning.finaleLanes = [0, 2, 4];
+      lightning.activeStrikes = lightning.finaleLanes.map(lane => ({ lane, timer: .16, hitApplied: false }));
+      hint.textContent = "1·3·5 구간에 낙뢰가 떨어집니다.";
+      triggerPatternImpact(lightning);
+      return false;
+    }
+    if (lightning.mode === "finaleOddStrike") {
+      if (updateActiveLightningStrikes(dt, previousX, 5)) return true;
+      if (lightning.timer <= 0) {
+        lightning.mode = "finaleEvenWarning";
+        lightning.timer = .4;
+        lightning.finaleLanes = [1, 3];
+        hint.textContent = "2·4 구간에서 벗어나세요.";
+      }
+      return false;
+    }
+    if (lightning.mode === "finaleEvenWarning" && lightning.timer <= 0) {
+      lightning.mode = "finaleEvenStrike";
+      lightning.timer = .16;
+      lightning.finaleLanes = [1, 3];
+      lightning.activeStrikes = lightning.finaleLanes.map(lane => ({ lane, timer: .16, hitApplied: false }));
+      hint.textContent = "2·4 구간에 낙뢰가 떨어집니다.";
+      triggerPatternImpact(lightning);
+      return false;
+    }
+    if (lightning.mode === "finaleEvenStrike") {
+      if (updateActiveLightningStrikes(dt, previousX, 5)) return true;
+      if (lightning.timer <= 0) warnReverseLightning(0);
+      return false;
+    }
+    if (lightning.mode === "done") return false;
+    if (lightning.mode === "warning" && lightning.timer <= 0) {
+      lightning.mode = "strike";
+      lightning.strikeIndex = 0;
+      lightning.timer = 0;
+      lightning.activeStrikes = [];
+      return false;
+    }
+    if (lightning.mode === "strike") {
+      if (updateActiveLightningStrikes(dt, previousX, LIGHTNING_LANES)) return true;
+      const group = lightningGroups[lightning.group];
+      if (lightning.strikeIndex < group.length && lightning.timer <= 0) {
+        lightning.activeStrikes.push({
+          lane: group[lightning.strikeIndex],
+          timer: .16,
+          hitApplied: false
+        });
+        triggerPatternImpact(lightning);
+        lightning.strikeIndex++;
+        lightning.timer += .075;
+      }
+      if (lightning.strikeIndex >= group.length && lightning.activeStrikes.length === 0) {
+        if (lightning.group === 0) {
+          lightning.mode = "rest";
+          lightning.timer = .2;
+        } else if (lightning.enhanced) {
+          lightning.sweepStep = 0;
+          lightning.sweepRoute = rollLightningSweep(player.x);
+          setLightningSweepWarning(1.05);
+          hint.textContent = "청록색 안전 구역이 이동하다 방향을 바꿉니다.";
+        } else {
+          lightning.mode = "finaleOddWarning";
+          lightning.timer = .4;
+          lightning.finaleLanes = [0, 2, 4];
+          hint.textContent = "1·3·5 구간에서 벗어나세요.";
+        }
+      }
+    } else if (lightning.mode === "rest" && lightning.timer <= 0) {
+      lightning.group = 1;
+      setLightningWarning();
+    }
+    return false;
+  }
+  function damagePlayer(amount, attack) {
+    if (phaseElapsed + 1e-9 < player.invulnerableUntil) return false;
+    attack.hitApplied = true;
+    player.invulnerableUntil = phaseElapsed + PLAYER_INVULNERABILITY_DURATION;
+    if (attack === chainPattern?.sector) {
+      attack.marks++;
+      attack.lastMark = phaseElapsed;
+      if (attack.marks === markLimit) {
+        player.hp = 0;
+        updateHud();
+        beginExecution();
+        return true;
+      }
+      showSectorHint();
+    }
+    player.hp = Math.max(0, player.hp - amount);
+    updateHud();
+    if (player.hp <= 0) {
+      finish("패배", "탐험가는 쓰러졌다. 다시 일어나 도전할 수 있다.");
+      return true;
+    }
+    return false;
+  }
+  function spawnFallingStar(giant) {
+    const margin = giant ? 40 : 20;
+    const startY = arena.y - (giant ? 150 : 180);
+    const vx = giant ? -46 : -115;
+    const vy = giant ? 94 : 220;
+    let targetX;
+    let targetY;
+    if (giant) {
+      targetX = arena.x + margin + Math.random() * (arena.w - margin * 2);
+      targetY = arena.y + margin + Math.random() * (arena.h - margin * 2);
+    } else {
+      let bestTarget = null;
+      let bestDistance = -1;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const side = Math.floor(Math.random() * 3);
+        let candidateX, candidateY;
+        if (side === 0) {
+          candidateX = arena.x - 36;
+          candidateY = arena.y + 20 + Math.random() * (arena.h - 40);
+        } else if (side === 1) {
+          candidateX = arena.x + 20 + Math.random() * (arena.w - 40);
+          candidateY = arena.y - 36;
+        } else {
+          candidateX = arena.x + arena.w + 36;
+          candidateY = arena.y + 20 + Math.random() * (arena.h - 40);
+        }
+        const avoid = starPattern.avoidNextNormalBurst;
+        const distance = avoid
+          ? Math.hypot(candidateX - avoid.x, candidateY - avoid.y)
+          : Infinity;
+        if (distance > bestDistance) {
+          bestDistance = distance;
+          bestTarget = { x: candidateX, y: candidateY };
+        }
+        if (!avoid || distance >= 130) break;
+      }
+      targetX = bestTarget.x;
+      targetY = bestTarget.y;
+      starPattern.avoidNextNormalBurst = null;
+    }
+    const travelTime = (targetY - startY) / vy;
+    starPattern.stars.push({
+      type: "falling",
+      x: targetX - vx * travelTime,
+      y: startY,
+      vx,
+      vy,
+      targetY,
+      size: giant ? 114 : 42,
+      rotation: Math.random() * Math.PI * 2,
+      spin: (Math.random() < .5 ? -1 : 1) * (giant ? 2.4 : 3.8),
+      giant,
+      hitApplied: false,
+      dead: false
+    });
+    if (giant) hint.textContent = "거대한 별이 떨어집니다.";
+  }
+  function spawnStarFragments(x, y, giant, wave, rotationOffset) {
+    const pattern = starPattern.giantPattern;
+    const ringSize = giant ? pattern.ring : 7;
+    const count = giant && wave === pattern.waves - 1 ? pattern.last : ringSize;
+    const shift = giant ? wave * pattern.shift : 0;
+    const spiral = starPattern.enhanced && !giant;
+    const speed = giant ? 297 : 216;
+    for (let direction = 0; direction < count; direction++) {
+      const angle = rotationOffset + Math.PI * 2 * direction / ringSize + shift;
+      starPattern.stars.push({
+        type: "fragment",
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        spiral: spiral ? { x, y, angle, speed } : null,
+        size: giant ? 7.875 : 11.25,
+        rotation: 0,
+        spin: (Math.random() - .5) * 10,
+        age: 0,
+        alpha: 1,
+        hitApplied: false,
+        dead: false
+      });
+    }
+  }
+  function spiralStarPosition(spiral, age) {
+    const radius = spiral.speed * age;
+    const angle = spiral.angle + 2.05 * (1 - Math.exp(-.98 * age));
+    return {
+      x: spiral.x + Math.cos(angle) * radius,
+      y: spiral.y + Math.sin(angle) * radius
+    };
+  }
+  function burstStar(star) {
+    star.dead = true;
+    const count = star.giant ? 54 : 7;
+    const rotationOffset = Math.random() * Math.PI * 2 / count;
+    spawnStarFragments(star.x, star.y, star.giant, 0, rotationOffset);
+    starPattern.burstEffects.push({
+      x: star.x,
+      y: star.y,
+      age: 0,
+      duration: star.giant ? .56 : .6,
+      size: star.size,
+      giant: star.giant,
+      rotation: star.giant ? star.rotation : 0
+    });
+    if (star.giant) {
+      if ("vibrate" in navigator) navigator.vibrate([75, 30, 90]);
+      starPattern.pendingBursts.push({
+        x: star.x, y: star.y, rotationOffset, wave: 1, timer: starPattern.giantPattern.interval
+      });
+      starPattern.giantBursts++;
+      hint.textContent = "폭발하는 별의 파편을 피하세요.";
+    } else {
+      starPattern.avoidNextNormalBurst = { x: star.x, y: star.y };
+      starPattern.normalBursts++;
+      if (starPattern.normalBursts === starPattern.normalTotal)
+        starPattern.giantTimer = .45;
+    }
+  }
+  function updateStarPattern(dt) {
+    for (const effect of starPattern.burstEffects) {
+      effect.age += dt;
+    }
+    starPattern.burstEffects = starPattern.burstEffects.filter(effect => effect.age < effect.duration);
+    for (let i = starPattern.pendingBursts.length - 1; i >= 0; i--) {
+      const burst = starPattern.pendingBursts[i];
+      burst.timer -= dt;
+      if (burst.timer <= 0) {
+        spawnStarFragments(
+          burst.x,
+          burst.y,
+          true,
+          burst.wave,
+          burst.rotationOffset
+        );
+        const pattern = starPattern.giantPattern;
+        if (pattern.echo) {
+          starPattern.burstEffects.push({
+            x: burst.x, y: burst.y, age: 0, duration: .17,
+            size: 32, giant: false, rotation: burst.rotationOffset + burst.wave * pattern.shift
+          });
+        }
+        burst.wave++;
+        if (burst.wave >= pattern.waves) starPattern.pendingBursts.splice(i, 1);
+        else burst.timer += pattern.interval;
+      }
+    }
+    if (starPattern.normalSpawned < starPattern.normalTotal) {
+      starPattern.spawnTimer -= dt;
+      if (starPattern.spawnTimer <= 0) {
+        spawnFallingStar(false);
+        starPattern.normalSpawned++;
+        starPattern.spawnTimer = .32;
+      }
+    }
+    const existingStarCount = starPattern.stars.length;
+    for (let i = 0; i < existingStarCount; i++) {
+      const star = starPattern.stars[i];
+      if (star.dead) continue;
+      star.rotation += star.spin * dt;
+      if (star.type === "falling") {
+        star.x += star.vx * dt;
+        star.y += star.vy * dt;
+        if (!star.hitApplied &&
+            Math.hypot(player.x - star.x, player.y - star.y) <= star.size + player.r) {
+          if (damagePlayer(star.giant ? 10 : 8, star)) return true;
+        }
+        if (star.y >= star.targetY) burstStar(star);
+      } else {
+        star.age = (star.age || 0) + dt;
+        star.alpha = star.age <= 2 ? 1 : Math.max(0, 1 - (star.age - 2));
+        if (star.age >= 3) {
+          star.dead = true;
+          continue;
+        }
+        if (star.spiral) {
+          const point = spiralStarPosition(star.spiral, star.age);
+          star.x = point.x;
+          star.y = point.y;
+        } else {
+          star.x += star.vx * dt;
+          star.y += star.vy * dt;
+        }
+        if (!star.hitApplied &&
+            Math.hypot(player.x - star.x, player.y - star.y) <= star.size + player.r) {
+          if (damagePlayer(8, star)) return true;
+        }
+        if (star.x < -WIDTH - star.size || star.x > WIDTH * 2 + star.size ||
+            star.y < -HEIGHT - star.size || star.y > HEIGHT * 2 + star.size) star.dead = true;
+      }
+    }
+    starPattern.stars = starPattern.stars.filter(star => !star.dead);
+    if (starPattern.normalBursts === starPattern.normalTotal) {
+      if (starPattern.giantSpawned === 0) {
+        starPattern.giantTimer -= dt;
+        if (starPattern.giantTimer <= 0) {
+          spawnFallingStar(true);
+          starPattern.giantSpawned = 1;
+          starPattern.giantSpawnTimer = .35;
+        }
+      } else if (starPattern.giantSpawned < starPattern.giantTotal) {
+        starPattern.giantSpawnTimer -= dt;
+        if (starPattern.giantSpawnTimer <= 0) {
+          spawnFallingStar(true);
+          starPattern.giantSpawned++;
+          starPattern.giantSpawnTimer = .35;
+        }
+      }
+    }
+    if (starPattern.finishTimer !== null) {
+      starPattern.finishTimer -= dt;
+      return starPattern.finishTimer <= 1e-9;
+    }
+    if (starPattern.giantBursts === starPattern.giantTotal &&
+        starPattern.pendingBursts.length === 0 &&
+        !starPattern.stars.some(fragmentCanReachArena)) {
+      starPattern.finishTimer = STAR_CLEAR_PAUSE;
+    }
+    return false;
+  }
+  function rayLengthToArena(x, y, angle) {
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const candidates = [];
+    if (dx > 0) candidates.push((arena.x + arena.w - x) / dx);
+    if (dx < 0) candidates.push((arena.x - x) / dx);
+    if (dy > 0) candidates.push((arena.y + arena.h - y) / dy);
+    candidates.push(900);
+    return Math.max(20, Math.min(...candidates.filter(length => length > 0)));
+  }
+  function chainGeometry(targetX, targetY, tiltDegrees, side = 0) {
+    if (side) {
+      const x = side === 1 ? arena.x - 18 : arena.x + arena.w + 18;
+      const exit = side === 1 ? arena.x + arena.w : arena.x;
+      const maxLength = (exit - x) * side;
+      return { x, y: targetY, angle: side === 1 ? 0 : Math.PI, maxLength };
+    }
+    const y = arena.y - 18;
+    const angle = Math.PI / 2 + tiltDegrees * Math.PI / 180;
+    const verticalDistance = targetY - y;
+    const x = targetX + verticalDistance * Math.tan(tiltDegrees * Math.PI / 180);
+    const maxLength = rayLengthToArena(x, y, angle);
+    return { x, y, angle, maxLength };
+  }
+  function launchChain({ x: targetX, y: targetY, tiltDegrees, side }, ageBeforeFrame) {
+    const { x, y, angle, maxLength } = chainGeometry(targetX, targetY, tiltDegrees, side);
+    chainPattern.chains.push({
+      x, y, angle,
+      maxLength,
+      round: chainPattern.repeatIndex,
+      finalShot: chainPattern.launchIndex === chainPattern.warnings.length - 1,
+      length: 0,
+      age: ageBeforeFrame,
+      hitApplied: false
+    });
+  }
+  function pointToSegmentDistance(px, py, ax, ay, bx, by) {
+    const abX = bx - ax, abY = by - ay;
+    const lengthSq = abX * abX + abY * abY;
+    if (lengthSq === 0) return Math.hypot(px - ax, py - ay);
+    let t = ((px - ax) * abX + (py - ay) * abY) / lengthSq;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (ax + t * abX), py - (ay + t * abY));
+  }
+  function fragmentCanReachArena(fragment) {
+    if (fragment.type === "falling") return true;
+    const left = arena.x + 11, right = arena.x + arena.w - 11;
+    const top = arena.y + 11, bottom = arena.y + arena.h - 11;
+    const radius = player.r + fragment.size;
+    if (fragment.spiral) {
+      const { x, y, speed } = fragment.spiral;
+      const farX = Math.max(Math.abs(x - left), Math.abs(x - right));
+      const farY = Math.max(Math.abs(y - top), Math.abs(y - bottom));
+      return fragment.age * speed <= Math.hypot(farX, farY) + radius;
+    }
+    const { x, y, vx, vy } = fragment;
+    const dx = x - Math.max(left, Math.min(x, right));
+    const dy = y - Math.max(top, Math.min(y, bottom));
+    if (Math.hypot(dx, dy) <= radius) return true;
+    if (dx * vx + dy * vy >= 0) return false;
+
+    const remaining = Math.max(0, 3 - fragment.age);
+    const endX = x + vx * remaining;
+    const endY = y + vy * remaining;
+    // An incoming fragment can reach one of the four padded edges or rounded corners.
+    for (const edge of [left - radius, right + radius]) {
+      const time = (edge - x) / vx;
+      const edgeY = y + vy * time;
+      if (time >= 0 && time <= remaining && edgeY >= top && edgeY <= bottom) return true;
+    }
+    for (const edge of [top - radius, bottom + radius]) {
+      const time = (edge - y) / vy;
+      const edgeX = x + vx * time;
+      if (time >= 0 && time <= remaining && edgeX >= left && edgeX <= right) return true;
+    }
+    return [[left, top], [left, bottom], [right, top], [right, bottom]].some(([px, py]) =>
+      pointToSegmentDistance(px, py, x, y, endX, endY) <= radius);
+  }
+  function chainRoundSpeed(round) {
+    const progress = round / (CHAIN_ROUND_SHOTS.length - 1);
+    return CHAIN_START_SPEED * (CHAIN_END_SPEED / CHAIN_START_SPEED) ** progress;
+  }
+  function updateChainPattern(dt, previousX, previousY) {
+    if (chainPattern.slam) {
+      chainPattern.slam.age += dt;
+      if (chainPattern.slam.age >= CHAIN_SLAM_DURATION) chainPattern.slam = null;
+    }
+    if (chainPattern.sector) {
+      if (updateSectorChains(dt, previousX, previousY)) return true;
+      return chainPattern.mode === "done";
+    }
+    if (chainPattern.mode !== "chains") chainPattern.roundTime += dt;
+    if (chainPattern.mode === "repeatPause") {
+      const lastShot = chainPattern.warnings[chainPattern.warnings.length - 1];
+      const repeatDuration = (lastShot.fireAt + CHAIN_REPEAT_PAUSE) / chainRoundSpeed(chainPattern.repeatIndex - 1);
+      if (chainPattern.roundTime + 1e-9 >= repeatDuration) {
+        chainPattern.roundTime -= repeatDuration;
+        chainPattern.mode = "tracking";
+        chainPattern.launchIndex = 0;
+        chainPattern.warnings = [];
+        chainPattern.purpleAim = null;
+      }
+    }
+    // Keep frame-time overshoot so tracking, firing and pauses share one schedule.
+    const roundSpeed = chainRoundSpeed(Math.min(chainPattern.repeatIndex, CHAIN_ROUND_SHOTS.length - 1));
+    const elapsed = chainPattern.roundTime * roundSpeed + 1e-9;
+    if (chainPattern.mode === "tracking") {
+      const shotCount = CHAIN_ROUND_SHOTS[chainPattern.repeatIndex];
+      const sampleInterval = CHAIN_TRACK_DURATION / shotCount;
+      const shotInterval = chainPattern.enhanced ? ENHANCED_CHAIN_SHOT_INTERVAL : CHAIN_SHOT_INTERVAL;
+      const samples = Math.min(shotCount, Math.floor(elapsed / sampleInterval));
+      const entrySide = chainPattern.repeatIndex % 2 === 0 ? 1 : -1;
+      if (chainPattern.enhanced && chainPattern.warnings.length === 0 && samples > 0) {
+        chainPattern.purpleAim = {
+          side: Math.random() < .5 ? -1 : 1,
+          horizontalSlot: Math.floor(Math.random() * 3),
+          xOffset: (Math.random() < .5 ? -1 : 1) * (32 + 20 * Math.random()),
+          yOffset: (Math.random() < .5 ? -1 : 1) * (24 + 14 * Math.random())
+        };
+      }
+      while (chainPattern.warnings.length < samples) {
+        const index = chainPattern.warnings.length;
+        const sampleTime = (index + 1) * sampleInterval / roundSpeed;
+        // Dense volleys can take more than one sample in a single frame.
+        const blend = dt > 0 ? Math.max(0, Math.min(1, 1 + (sampleTime - chainPattern.roundTime) / dt)) : 1;
+        const late = chainPattern.enhanced && index >= Math.ceil(shotCount * .6);
+        const aimSide = late ? chainPattern.purpleAim.side : entrySide;
+        const horizontalSlot = late ? chainPattern.purpleAim.horizontalSlot : 1;
+        const side = index % 3 === horizontalSlot ? aimSide : 0;
+        const x = previousX + (player.x - previousX) * blend;
+        const y = previousY + (player.y - previousY) * blend;
+        chainPattern.warnings.push({
+          x,
+          y,
+          sampledX: x,
+          sampledY: y,
+          fireAt: CHAIN_FIRE_START + index * shotInterval,
+          tiltDegrees: side ? 0 : 12 * aimSide + (Math.random() * 2 - 1) * 13,
+          side,
+          late
+        });
+      }
+      if (elapsed >= CHAIN_TRACK_DURATION) chainPattern.mode = "aimLocked";
+    }
+    if (chainPattern.purpleAim && (chainPattern.mode === "tracking" || chainPattern.mode === "aimLocked")) {
+      // Purple targets lock on the first shot and follow orange without a gap.
+      const { xOffset, yOffset } = chainPattern.purpleAim;
+      const timePastLock = Math.max(0, elapsed - CHAIN_FIRE_START) / roundSpeed;
+      const blend = dt > 0 ? Math.max(0, 1 - timePastLock / dt) : 1;
+      const aimX = previousX + (player.x - previousX) * blend;
+      const aimY = previousY + (player.y - previousY) * blend;
+      for (const warning of chainPattern.warnings) {
+        if (!warning.late) continue;
+        const x = .28 * warning.sampledX + .72 * aimX + (warning.side ? 0 : xOffset);
+        const y = .28 * warning.sampledY + .72 * aimY + (warning.side ? yOffset : 0);
+        warning.x = Math.min(arena.x + arena.w - 16, Math.max(arena.x + 16, x));
+        warning.y = Math.min(arena.y + arena.h - 16, Math.max(arena.y + 16, y));
+      }
+    }
+    if (chainPattern.mode === "aimLocked" && elapsed >= CHAIN_FIRE_START) {
+      chainPattern.mode = "launching";
+    }
+    if (chainPattern.mode === "launching") {
+      const shotTotal = chainPattern.warnings.length;
+      while (chainPattern.launchIndex < shotTotal) {
+        const warning = chainPattern.warnings[chainPattern.launchIndex];
+        if (elapsed < warning.fireAt) break;
+        launchChain(warning, elapsed - warning.fireAt - dt * roundSpeed);
+        chainPattern.launchIndex++;
+      }
+      if (chainPattern.launchIndex === shotTotal) {
+        chainPattern.repeatIndex++;
+        chainPattern.mode = chainPattern.repeatIndex < CHAIN_ROUND_SHOTS.length ? "repeatPause" : "chains";
+      }
+    }
+    let impactX = 0, impactY = 0, finalImpact = false;
+    for (const chain of chainPattern.chains) {
+      const previousAge = chain.age;
+      const step = dt * chainRoundSpeed(chain.round);
+      chain.age += step;
+      chain.reachedTipThisFrame = previousAge < CHAIN_EXTEND_DURATION && chain.age >= CHAIN_EXTEND_DURATION;
+      if (chain.reachedTipThisFrame && !reducedMotion.matches) {
+        impactX += Math.cos(chain.angle);
+        impactY += Math.sin(chain.angle);
+        finalImpact ||= chain.finalShot;
+        chain.impactAt = phaseElapsed;
+      }
+      const extension = Math.min(1, chain.age / CHAIN_EXTEND_DURATION);
+      const retraction = Math.max(0, chain.age - CHAIN_EXTEND_DURATION) / CHAIN_RETRACT_DURATION;
+      chain.length = chain.maxLength * Math.max(0, extension - retraction);
+
+      if (!chain.hitApplied && previousAge < CHAIN_EXTEND_DURATION) {
+        // The chain can finish extending and begin retracting within the same frame.
+        const fraction = step > 0 ? Math.min(1, (CHAIN_EXTEND_DURATION - previousAge) / step) : 1;
+        const px = previousX + (player.x - previousX) * fraction;
+        const py = previousY + (player.y - previousY) * fraction;
+        const reach = chain.maxLength * extension;
+        const bx = chain.x + Math.cos(chain.angle) * reach;
+        const by = chain.y + Math.sin(chain.angle) * reach;
+        if (pointToSegmentDistance(px, py, chain.x, chain.y, bx, by) <= player.r + 10) {
+          if (damagePlayer(10, chain)) return true;
+        }
+      }
+    }
+    // Merge contacts within one frame and put the heavy kick on the last link.
+    const force = Math.hypot(impactX, impactY);
+    if (force > 0) {
+      chainPattern.slam = { age: 0, x: impactX / force, y: impactY / force, strength: finalImpact ? 7 : 2 };
+      if (navigator.vibrate) navigator.vibrate(finalImpact ? [30, 16, 14] : 9);
+    }
+    chainPattern.chains = chainPattern.chains.filter(chain => chain.length > 0);
+    if (chainPattern.mode === "chains" && chainPattern.chains.length === 0) {
+      chainPattern.finishTimer -= dt * CHAIN_END_SPEED;
+      if (chainPattern.finishTimer <= 0) {
+        beginSectorChains();
+      }
+    }
+    return false;
+  }
+  function groupChainWarnings() {
+    const { mode, warnings, launchIndex } = chainPattern;
+    if (mode !== "tracking" && mode !== "aimLocked" && mode !== "launching") return [];
+    const groups = [];
+    for (let index = launchIndex; index < warnings.length; index++) {
+      const warning = warnings[index];
+      const recency = (index + 1) / warnings.length;
+      const geometry = chainGeometry(warning.x, warning.y, warning.tiltDegrees, warning.side);
+      const endX = geometry.x + geometry.maxLength * Math.cos(geometry.angle);
+      const endY = geometry.y + geometry.maxLength * Math.sin(geometry.angle);
+      const group = groups.find(group => group.side === warning.side && group.late === warning.late &&
+        Math.hypot(group.x - geometry.x, group.y - geometry.y) <= 4 &&
+        Math.hypot(group.endX - endX, group.endY - endY) <= 4);
+      if (group) {
+        group.recency = recency;
+      } else {
+        const remaining = warning.fireAt / chainRoundSpeed(chainPattern.repeatIndex) - chainPattern.roundTime;
+        groups.push({ ...geometry, endX, endY, side: warning.side, late: warning.late, recency, remaining });
+      }
+    }
+    return groups;
+  }
+  function drawChainPattern() {
+    const warningGroups = groupChainWarnings();
+    for (const warning of warningGroups) {
+      const tension = reducedMotion.matches ? 0 : Math.max(0, 1 - warning.remaining / .15);
+      ctx.save();
+      ctx.translate(warning.x, warning.y);
+      ctx.rotate(warning.angle);
+      ctx.globalAlpha = Math.min(1, .25 + warning.recency * .65 + .4 * tension);
+      ctx.strokeStyle = warning.late ? "#d3a1ff" : warning.side ? "#ff9574" : "#ffc081";
+      ctx.lineWidth = (warning.side ? 2.5 : 2) + tension;
+      ctx.setLineDash(warning.late ? [3, 4] : warning.side ? [4, 5] : [8, 7]);
+      ctx.lineDashOffset = tension * 10;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(warning.maxLength, 0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = warning.late ? "#e9c9ff" : "#ffe0ad";
+      ctx.translate(-5 * tension, 0);
+      ctx.beginPath();
+      ctx.moveTo(6, -5);
+      ctx.lineTo(12, 0);
+      ctx.lineTo(6, 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const chain of chainPattern.chains) {
+      const length = chain.reachedTipThisFrame ? chain.maxLength : chain.length;
+      ctx.save();
+      ctx.translate(chain.x, chain.y);
+      ctx.rotate(chain.angle);
+      if (chain.impactAt !== undefined && !reducedMotion.matches && phaseElapsed - chain.impactAt < CHAIN_SLAM_DURATION) {
+        const t = (phaseElapsed - chain.impactAt) / CHAIN_SLAM_DURATION;
+        ctx.save();
+        ctx.translate(chain.maxLength, 0);
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = "#c8fff1";
+        ctx.lineWidth = 3 - 2 * t;
+        ctx.beginPath();
+        for (const sign of [-1, 1]) {
+          ctx.moveTo(-t * 9, sign * (5 + t * 9));
+          ctx.lineTo(-10 - t * 4, sign * (12 + t * 8));
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawChainLinks(length, !reducedMotion.matches);
+      ctx.restore();
+    }
+  }
+  function drawChainLinks(length, moving = false) {
+    ctx.lineJoin = "round";
+    const steel = ctx.createLinearGradient(0, -8, 0, 8);
+    steel.addColorStop(0, "#f2fff9");
+    steel.addColorStop(.36, "#a4c2c1");
+    steel.addColorStop(.62, "#728e96");
+    steel.addColorStop(1, "#455760");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, -11, length, 22);
+    ctx.clip();
+    // Anchor the links to the moving head so they travel through the launcher.
+    const firstLink = moving ? length % 34 - 34 : 0;
+    for (let center = firstLink, index = 0; center - 11 < length; center += 17, index++) {
+      const halfWidth = index % 2 === 0 ? 6 : 2;
+      ctx.beginPath();
+      ctx.moveTo(center - 7, -halfWidth);
+      ctx.lineTo(center + 7, -halfWidth);
+      ctx.lineTo(center + 11, 0);
+      ctx.lineTo(center + 7, halfWidth);
+      ctx.lineTo(center - 7, halfWidth);
+      ctx.lineTo(center - 11, 0);
+      ctx.closePath();
+      ctx.strokeStyle = "#111b23";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = steel;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.translate(length, 0);
+    ctx.fillStyle = steel;
+    ctx.strokeStyle = "#111b23";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-13, -5);
+    ctx.lineTo(-6, -9);
+    ctx.lineTo(0, -5);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-6, 9);
+    ctx.lineTo(-13, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowColor = "#a0efe1";
+    ctx.shadowBlur = 6;
+    drawPixelShape(ctx, "#c8fff1", [-11, 0, -6, -4, -2, 0, -6, 4]);
+  }
+  function createEchoPattern(enhanced) {
+    const sides = ["left", "left", "left", "left", "right", "right", "right", "right", "top", "top", "bottom", "bottom"];
+    // Keep every wall represented while changing the order of arrivals.
+    for (let index = sides.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [sides[index], sides[other]] = [sides[other], sides[index]];
+    }
+    const shards = sides.map((side, index) => {
+      const alongWall = .12 + .76 * Math.random();
+      const angle = (.30 + .62 * Math.random()) * (Math.random() < .5 ? -1 : 1);
+      const speed = (enhanced ? 265 : 240) + 78 * Math.random();
+      const inward = speed * Math.cos(angle);
+      const sideways = speed * Math.sin(angle);
+      const start = ECHO_FIRST_SHARD + index * ECHO_SHARD_INTERVAL + (Math.random() - .5) * .08;
+      const verticalWall = side === "left" || side === "right";
+      const shard = {
+        start,
+        end: start + ECHO_SHARD_LIFETIME,
+        x: verticalWall ? Number(side === "right") : alongWall,
+        y: verticalWall ? alongWall : Number(side === "bottom"),
+        vx: verticalWall ? inward * (side === "left" ? 1 : -1) : sideways,
+        vy: verticalWall ? sideways : inward * (side === "top" ? 1 : -1),
+        hitApplied: false
+      };
+      const rebound = firstEchoRebound(shard);
+      shard.firstWallTime = rebound.time;
+      if (enhanced) shard.rebound = rebound;
+      return shard;
+    });
+    return { elapsed: 0, shards };
+  }
+  function reflectEchoAxis(value, span) {
+    const period = 2 * span;
+    const position = ((value % period) + period) % period;
+    return span - Math.abs(span - position);
+  }
+  function firstEchoRebound(shard) {
+    const width = arena.w - 2 * ECHO_SHARD_RADIUS;
+    const height = arena.h - 2 * ECHO_SHARD_RADIUS;
+    const xWall = shard.vx > 0 ? width : 0;
+    const yWall = shard.vy > 0 ? height : 0;
+    const xTime = (xWall - shard.x * width) / shard.vx;
+    const yTime = (yWall - shard.y * height) / shard.vy;
+    const time = Math.min(xTime, yTime);
+    // Turn the tangential component back toward the incoming side of the wall.
+    return {
+      time,
+      x: shard.x * width + shard.vx * time,
+      y: shard.y * height + shard.vy * time,
+      vx: -shard.vx * (xTime <= yTime ? 1.36 : .62),
+      vy: -shard.vy * (yTime <= xTime ? 1.36 : .62)
+    };
+  }
+  function echoShardPosition(shard, age) {
+    const width = arena.w - 2 * ECHO_SHARD_RADIUS;
+    const height = arena.h - 2 * ECHO_SHARD_RADIUS;
+    const rebound = shard.rebound;
+    const turned = rebound && age >= rebound.time;
+    const x = turned ? rebound.x + rebound.vx * (age - rebound.time) : shard.x * width + shard.vx * age;
+    const y = turned ? rebound.y + rebound.vy * (age - rebound.time) : shard.y * height + shard.vy * age;
+    return {
+      x: arena.x + ECHO_SHARD_RADIUS + reflectEchoAxis(x, width),
+      y: arena.y + ECHO_SHARD_RADIUS + reflectEchoAxis(y, height)
+    };
+  }
+  function updateEchoPattern(dt, previousX, previousY) {
+    const pattern = echoPattern;
+    const startTime = pattern.elapsed;
+    pattern.elapsed += dt;
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    // Use the reflected path between rendered frames as well as at the frame endpoints.
+    for (let step = 1; step <= steps; step++) {
+      const fraction = step / steps;
+      const time = startTime + dt * fraction;
+      const x = previousX + (player.x - previousX) * fraction;
+      const y = previousY + (player.y - previousY) * fraction;
+      for (const shard of pattern.shards) {
+        if (shard.hitApplied || time < shard.start || time >= shard.end) continue;
+        const point = echoShardPosition(shard, time - shard.start);
+        if (Math.hypot(x - point.x, y - point.y) <= ECHO_SHARD_RADIUS + player.r) {
+          if (damagePlayer(ECHO_SHARD_DAMAGE, shard)) return true;
+        }
+      }
+    }
+    return pattern.shards.every(shard => pattern.elapsed >= shard.end);
+  }
+  function drawEchoShard(shard, elapsed) {
+    const age = elapsed - shard.start;
+    const { x, y } = echoShardPosition(shard, Math.max(0, age));
+    ctx.save();
+    const untilRebound = shard.rebound ? shard.rebound.time - age : Infinity;
+    if (untilRebound > 0 && untilRebound <= .48) {
+      const wall = echoShardPosition(shard, shard.rebound.time);
+      const outgoing = echoShardPosition(shard, shard.rebound.time + .24);
+      ctx.strokeStyle = "#ffa5d6";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(wall.x, wall.y);
+      ctx.lineTo(outgoing.x, outgoing.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (age < 0) {
+      const next = echoShardPosition(shard, Math.min(.26, shard.firstWallTime));
+      ctx.strokeStyle = "#cfacf6";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(next.x, next.y);
+      ctx.stroke();
+      drawPixelShape(ctx, "#cfacf6", [x, y - 8, x + 8, y, x, y + 8, x - 8, y]);
+    } else {
+      const trail = echoShardPosition(shard, Math.max(0, age - .075));
+      ctx.globalAlpha = shard.hitApplied ? .5 : 1;
+      ctx.strokeStyle = "rgba(173, 123, 217, .58)";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(trail.x, trail.y);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.translate(x, y);
+      const size = ECHO_SHARD_RADIUS;
+      drawPixelShape(ctx, "#5c397d", [0, -size, size, 0, 0, size, -size, 0]);
+      drawPixelShape(ctx, untilRebound <= 0 ? "#ffa5d6" : "#d8b3f5",
+        [0, -size + 2, size - 2, 0, 0, size - 2, -size + 2, 0]);
+      drawPixelShape(ctx, "#fff3ff", [0, -5, 4, 0, 0, 5, -4, 0]);
+    }
+    ctx.restore();
+  }
+  function drawEchoPattern() {
+    const { elapsed, shards } = echoPattern;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(arena.x, arena.y, arena.w, arena.h);
+    ctx.clip();
+    for (const shard of shards) {
+      if (elapsed >= shard.start - ECHO_WARNING_DURATION && elapsed < shard.end) drawEchoShard(shard, elapsed);
+    }
+    ctx.restore();
+  }
+  function vortexCenter(storm, age) {
+    const progress = age / storm.duration;
+    const position = storm.direction === 1 ? progress : 1 - progress;
+    return {
+      x: arena.x - 74 + position * (arena.w + 148),
+      y: arena.y + arena.h * (storm.lane + storm.bend * Math.sin(2 * Math.PI * progress + storm.phase))
+    };
+  }
+  function vortexParticlePosition(storm, index, age, center) {
+    if (index === VORTEX_ORBITERS) return center;
+    const inner = index >= 6;
+    if (storm.enhanced && inner && age >= storm.releaseAge) {
+      const launch = storm.releases[index - 6];
+      const elapsed = age - storm.releaseAge;
+      return { x: launch.x + launch.vx * elapsed, y: launch.y + launch.vy * elapsed };
+    }
+    return vortexOrbitPosition(storm, index, age, center);
+  }
+  function vortexOrbitPosition(storm, index, age, center) {
+    const inner = index >= 6;
+    const angle = inner
+      ? (index - 6) * 2 * Math.PI / 3 - storm.spin * age * 1.25 + storm.innerPhase
+      : index * Math.PI / 3 + storm.spin * age + storm.phase;
+    const spread = storm.enhanced ? 50 : 43 + 9 * Math.sin(3.4 * age + storm.phase);
+    const radius = inner ? spread * .51 : spread;
+    return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
+  }
+  function createVortexPattern(enhanced) {
+    const lastDirection = Math.random() < .5 ? 1 : -1;
+    const travel = enhanced ? 3 : 3.04;
+    const interval = enhanced ? 1.54 : 1.42;
+    let upper = Math.random() < .5, repeats = 1;
+    const storms = vortexSpins.map((spin, index) => {
+      const direction = index < 4 ? (Math.random() < .5 ? 1 : -1) : index === 4 ? lastDirection : -lastDirection;
+      if (index > 0) {
+        if (index === 5 || repeats === 2 || Math.random() < .65) {
+          upper = !upper;
+          repeats = 1;
+        } else repeats++;
+      }
+      const storm = {
+        start: .8 + index * interval + .14 * (Math.random() - .5),
+        duration: travel,
+        bend: .11,
+        direction,
+        lane: (upper ? .27 : .73) + .08 * (Math.random() - .5),
+        phase: Math.random() * Math.PI * 2,
+        spin: spin * direction,
+        enhanced,
+        particles: Array.from({ length: VORTEX_ORBITERS + 1 }, (_, index) => ({
+          index, radius: index === VORTEX_ORBITERS ? 12 : index < 6 ? 8 : 7, hitApplied: false
+        }))
+      };
+      storm.innerPhase = storm.phase + .4;
+      if (enhanced) {
+        storm.releaseAge = travel / 2;
+        // Aim one tangent toward the near wall so the other two split left and right.
+        const angle = (upper ? -1 : 1) * Math.PI / 2 + .5 * (Math.random() - .5);
+        storm.innerPhase = angle + direction * Math.PI / 2 + storm.spin * storm.releaseAge * 1.25;
+        const center = vortexCenter(storm, storm.releaseAge);
+        const speed = 170 + 25 * Math.random();
+        storm.releases = [6, 7, 8].map(index => {
+          const { x, y } = vortexOrbitPosition(storm, index, storm.releaseAge, center);
+          const tangent = Math.atan2(y - center.y, x - center.x) - Math.sign(storm.spin) * Math.PI / 2;
+          return { x, y, vx: Math.cos(tangent) * speed, vy: Math.sin(tangent) * speed };
+        });
+      }
+      return storm;
+    });
+    const end = Math.max(...storms.map(storm => storm.start + storm.duration));
+    return { elapsed: 0, storms, end };
+  }
+  function updateVortexPattern(dt, previousX, previousY) {
+    const pattern = vortexPattern;
+    const previousTime = pattern.elapsed;
+    pattern.elapsed += dt;
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    // Sample fast arcs and player movement together to avoid skipping contacts on slow frames.
+    for (let step = 1; step <= steps; step++) {
+      const fraction = step / steps;
+      const time = previousTime + dt * fraction;
+      const x = previousX + (player.x - previousX) * fraction;
+      const y = previousY + (player.y - previousY) * fraction;
+      for (const storm of pattern.storms) {
+        const age = time - storm.start;
+        if (age < 0 || age >= storm.duration) continue;
+        const center = vortexCenter(storm, age);
+        for (const particle of storm.particles) {
+          if (particle.hitApplied) continue;
+          const point = vortexParticlePosition(storm, particle.index, age, center);
+          if (Math.hypot(x - point.x, y - point.y) <= player.r + particle.radius) {
+            if (damagePlayer(10, particle)) return true;
+          }
+        }
+      }
+    }
+    return pattern.elapsed >= pattern.end;
+  }
+  function drawVortexWarning(storm, color) {
+    const x = storm.direction === 1 ? arena.x + 13 : arena.x + arena.w - 13;
+    const y = Math.max(arena.y + 20, Math.min(arena.y + arena.h - 20, vortexCenter(storm, .36).y));
+    const dx = storm.direction * 15;
+    drawPixelShape(ctx, color, [x, y - 11, x + dx, y, x, y + 11, x, y + 4,
+      x - dx / 2, y + 4, x - dx / 2, y - 4, x, y - 4]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 21, -.9, .9);
+    ctx.moveTo(x - 21 * Math.cos(.9), y + 21 * Math.sin(.9));
+    ctx.arc(x, y, 21, Math.PI - .9, Math.PI + .9);
+    ctx.stroke();
+  }
+  function drawVortexPattern() {
+    const { elapsed, storms } = vortexPattern;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(arena.x, arena.y, arena.w, arena.h);
+    ctx.clip();
+    for (const storm of storms) {
+      const color = storm.direction === 1 ? "#a4c6ff" : "#ffb781";
+      const age = elapsed - storm.start;
+      if (age < 0) {
+        if (age >= -VORTEX_WARNING) drawVortexWarning(storm, color);
+        continue;
+      }
+      if (age >= storm.duration) continue;
+      const center = vortexCenter(storm, age);
+      const earlier = Math.max(0, age - .072);
+      const trailCenter = vortexCenter(storm, earlier);
+      const untilRelease = storm.enhanced ? storm.releaseAge - age : Infinity;
+      if (untilRelease > 0 && untilRelease <= .80) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = .72;
+        ctx.lineWidth = 1.7;
+        ctx.setLineDash([4, 6]);
+        for (const ray of storm.releases) {
+          ctx.beginPath();
+          ctx.moveTo(ray.x, ray.y);
+          ctx.lineTo(ray.x + ray.vx * .65, ray.y + ray.vy * .65);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      for (const particle of storm.particles) {
+        const { index, radius, hitApplied } = particle;
+        const { x, y } = vortexParticlePosition(storm, index, age, center);
+        const tail = vortexParticlePosition(storm, index, earlier, trailCenter);
+        ctx.globalAlpha = hitApplied ? .4 : .42;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = radius * .65;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tail.x, tail.y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.globalAlpha = hitApplied ? .55 : 1;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = "#fff5e3";
+        ctx.fillRect(x - radius * .28, y - radius * .28, radius * .56, radius * .56);
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+  function movePlayer(dt) {
+    const speed = 190;
+    const dx = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+    const dy = Number(keys.has("s") || keys.has("arrowdown")) - Number(keys.has("w") || keys.has("arrowup"));
+    const length = Math.hypot(dx, dy);
+    const bounds = chainPattern?.sector?.box ?? arena;
+    const push = chainPattern?.sector?.push;
+    let mx = (length ? dx / length : stick.x) * speed * dt;
+    let my = (length ? dy / length : stick.y) * speed * dt;
+    if (push?.remaining > 0) {
+      const before = push.remaining / sectorPushTime;
+      push.remaining = Math.max(0, push.remaining - dt);
+      const distance = sectorPushDistance * (before ** 2 - (push.remaining / sectorPushTime) ** 2);
+      mx += push.ax * distance;
+      my += push.ay * distance;
+    }
+    player.x = Math.max(bounds.x + 11, Math.min(bounds.x + bounds.w - 11, player.x + mx));
+    player.y = Math.max(bounds.y + 11, Math.min(bounds.y + bounds.h - 11, player.y + my));
+  }
+  function updateDodge(dt) {
+    const previousX = player.x;
+    const previousY = player.y;
+    movePlayer(dt);
+    if (vortexPattern) {
+      const completed = updateVortexPattern(dt, previousX, previousY);
+      if (phase === "dodge" && completed) endEnemyTurn();
+      return;
+    }
+    if (echoPattern) {
+      const completed = updateEchoPattern(dt, previousX, previousY);
+      if (phase === "dodge" && completed) endEnemyTurn();
+      return;
+    }
+    if (chainPattern) {
+      const completed = updateChainPattern(dt, previousX, previousY);
+      if (phase !== "dodge") return;
+      if (completed) endEnemyTurn();
+      return;
+    }
+    if (starPattern) {
+      const completed = updateStarPattern(dt);
+      if (phase !== "dodge") return;
+      if (completed) endEnemyTurn();
+      return;
+    }
+    if (updateLightning(dt, previousX)) return;
+    if (lightning) {
+      if (lightning.mode === "done") endEnemyTurn();
+      return;
+    }
+  }
+  function traceStar(size) {
+    ctx.beginPath();
+    for (let point = 0; point < 10; point++) {
+      const angle = -Math.PI / 2 + point * Math.PI / 5;
+      const radius = point % 2 === 0 ? size : size * .46;
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+      if (point === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+  function buildStarHalo() {
+    const texture = document.createElement("canvas");
+    const radius = 48;
+    texture.width = texture.height = radius * 2;
+    const paint = texture.getContext("2d");
+    const light = paint.createRadialGradient(radius, radius, 0, radius, radius, radius);
+    light.addColorStop(0, "rgba(243, 247, 255, .80)");
+    light.addColorStop(.37, "rgba(229, 237, 255, .51)");
+    light.addColorStop(.64, "rgba(218, 229, 251, .19)");
+    light.addColorStop(1, "rgba(218, 229, 251, 0)");
+    paint.fillStyle = light;
+    paint.fillRect(0, 0, texture.width, texture.height);
+    return texture;
+  }
+  function drawStarHalo(radius, opacity) {
+    ctx.globalAlpha = opacity;
+    const smoothing = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(starHalo, -radius, -radius, radius * 2, radius * 2);
+    ctx.imageSmoothingEnabled = smoothing;
+  }
+  function drawStarShape(star) {
+    const fragment = star.type === "fragment";
+    const alpha = star.alpha ?? 1;
+    const haloSize = fragment ? 2.15 : 1.65;
+    const haloOpacity = star.giant ? .55 : fragment ? .29 : .44;
+    ctx.save();
+    ctx.translate(star.x, star.y);
+    drawStarHalo(star.size * haloSize, alpha * haloOpacity);
+    ctx.rotate(star.rotation);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = star.giant ? "#e6e9ef" : "#fafbff";
+    traceStar(star.size);
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawStarBurst(effect) {
+    const progress = effect.age / effect.duration;
+    const fade = 1 - progress;
+    let expansion = 1;
+    let flash = 0;
+    if (!reducedMotion.matches) {
+      expansion += effect.giant ? .88 * (1 - fade ** 3) : progress * .65;
+      if (effect.giant) {
+        const impact = Math.max(0, 1 - Math.abs(effect.age - .028) / .10) ** 2;
+        const echo = Math.max(0, 1 - Math.abs(effect.age - .30) / .095) ** 2;
+        flash = .51 * impact + .37 * echo;
+      }
+    }
+    const size = effect.size * expansion;
+    const afterimage = fade * (effect.giant ? .26 : .24);
+    ctx.save();
+    ctx.translate(effect.x, effect.y);
+    drawStarHalo(size * 1.03, afterimage * .7 + flash * .8);
+    ctx.rotate(effect.rotation);
+    ctx.globalAlpha = afterimage + flash;
+    ctx.fillStyle = effect.giant ? "#eef0f9" : "#d1d5e0";
+    traceStar(size);
+    ctx.fill();
+    ctx.restore();
+  }
+  function drawStarPattern() {
+    for (const effect of starPattern.burstEffects) drawStarBurst(effect);
+    for (const star of starPattern.stars) drawStarShape(star);
+  }
+  function drawPixelShape(context, color, points) {
+    context.fillStyle = color;
+    context.beginPath();
+    context.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) context.lineTo(points[i], points[i + 1]);
+    context.closePath();
+    context.fill();
+  }
+  // A separate, fixed seed keeps scenery independent of combat rolls.
+  function buildScenery(eclipse) {
+    const layer = document.createElement("canvas");
+    layer.width = WIDTH * 2;
+    layer.height = HEIGHT * 2;
+    const g = layer.getContext("2d");
+    g.scale(2,2);
+    let seed = 843;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const path = (color, d) => {
+      g.fillStyle = color;
+      g.fill(new Path2D(d));
+    };
+    const ellipse = (color, x, y, w, h, angle = 0) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.ellipse(x,y,w,h,angle,0,Math.PI*2);
+      g.fill();
+    };
+    function haze(x,y,r,color) {
+      const light = g.createRadialGradient(x,y,0,x,y,r);
+      light.addColorStop(0,color);
+      light.addColorStop(1,color.slice(0,7)+"00");
+      g.fillStyle = light;
+      g.fillRect(x-r,y-r,2*r,2*r);
+    }
+    const sky = g.createRadialGradient(322,119,8,320,114,335);
+    sky.addColorStop(0,eclipse ? "#83959e" : "#a8bac1");
+    sky.addColorStop(.45,eclipse ? "#354453" : "#455a69");
+    sky.addColorStop(.88,"#14202a");
+    sky.addColorStop(1,"#0b131b");
+    g.fillStyle = sky;
+    g.fillRect(0,0,WIDTH,HEIGHT);
+
+    // Light through a high opening, with the dark rim of the second phase.
+    haze(320,83,145,"#d5e9ec50");
+    if (eclipse) {
+      ellipse("#daebeea0",320,94,74,74);
+      ellipse("#283642",320,92,73,73);
+      haze(328,163,93,"#b6d2df99");
+    }
+    path("#deedf312","M310 0H413L292 215H172Z M425 0H444L338 208H307Z");
+    path("#d4f2ff0b","M271 0H295L139 215H94Z M441 0H468L390 220H345Z");
+    // Receding arches, collapsed stonework and a few hanging roots.
+    for (const side of [-1,1]) {
+      g.save();
+      g.translate(320,0);
+      g.scale(side,1);
+      path("#1c2e3b4a","M66 -5Q195 27 182 166L152 203H129Q158 67 121 34Q101 11 66 -5 M177 206V-5H350V206Z");
+      path("#20313e75","M207 204L220 43Q188 2 132 -6H354V210Z");
+      path("#293c4980","M57 207L60 143L66 132L72 139L74 207M86 191L88 112L97 91L102 114L102 199M116 200V147L128 119L138 152V202");
+      path("#253440","M91 196L107 180L119 179L135 160L154 161L168 151L190 149L211 121L249 140V222H91Z");
+      for(let i=0;i<34;i++){
+        const x=68+random()*140, y=193-(x-63)*.29-random()*9;
+        ellipse("#293b47",x,y,3+random()*12,2+random()*7,random());
+      }
+      haze(97,185,136,"#93afbd68");
+      path("#16232e","M208 194V79Q209 23 129 -2H178L247 19L270 184L264 216H141Q167 199 208 194Z");
+      path("#334450","M206 153V76Q205 27 146 4Q207 23 213 76L211 143Z");
+      for(let i=0;i<6;i++){
+        const x=110+random()*127, y=9+random()*81;
+        path("#13232eab",`M${x} 0 q-6 ${y*.42} 2 ${y} q-5 -${y*.67} 2 -${y}Z`);
+      }
+      g.restore();
+    }
+    // A bank of mist silhouettes the knight, leaving the centre uncluttered.
+    for(let i=0;i<48;i++){
+      const x=random()*640, y=175+random()*40;
+      ellipse("#c3dde80b",x,y,28+random()*92,2+random()*15);
+    }
+    haze(300,167,95,"#c2d7de6a");
+    for(let i=0;i<110;i++){
+      const x=random()*640,y=random()*204;
+      ellipse(i%5 ? "#dee9ed61" : "#eff9fbab",x,y,.35+random()*.65,.4+random()*.7);
+    }
+
+    const rock = "#091117";
+    for(const side of [-1,1]){
+      g.save();
+      g.translate(320,0);
+      g.scale(side,1);
+      // Silhouetted rib vaults and trailing leaves.
+      path("#0e1a23","M132 -4H331V222H187L199 181L234 165Q265 35 132 -4");
+      path(rock,"M173 -3H340V241H162Q187 199 247 172Q280 54 173 -3");
+      path("#293946","M179 -3Q276 47 246 171Q266 51 179 -3");
+      path("#111d26","M211 -4Q288 52 281 141Q305 58 211 -4");
+      for(let i=0;i<21;i++){
+        const x=147+random()*118, len=6+random()*Math.max(0,x-123);
+        g.save();
+        g.translate(x,0);
+        path(rock, `M0 0 Q-12 ${len*.65} 0 ${len} Q-9 ${len*.55} 3 0Z`);
+        for(let j=0;j<len;j+=6+random()*9) {
+          const d=random()<.5?-1:1;
+          ellipse(rock,-4+d*2,j,1+random(),3+random()*3,-d*.55);
+        }
+        g.restore();
+      }
+      for(let i=0;i<145;i++){
+        const x=68+random()*247;
+        const y=211-((x-68)/250)**3*83;
+        const h=3+random()*(6+(x-68)*.066);
+        ellipse(x>220?rock:"#13222a",x,y-h*.55,h*.17,h,random()*1.8-.9);
+      }
+      g.restore();
+    }
+    // Broken ledge fades into the dialogue area.
+    path("#111d26","M0 186L140 203L164 201L232 206L320 205L400 205L451 200L486 202L640 185V390H0Z");
+    for(let i=0;i<180;i++){
+      const x=random()*640, y=210+random()*7-15*Math.pow((x-320)/320,2);
+      ellipse(i%5?"#0a121a":"#23313c",x,y,4+random()*16,1+random()*5);
+    }
+    const shade=g.createLinearGradient(0,185,0,322);
+    shade.addColorStop(0,"#090e1400");
+    shade.addColorStop(.34,"#090f16d4");
+    shade.addColorStop(1,"#090e14");
+    g.fillStyle=shade;
+    g.fillRect(0,185,WIDTH,HEIGHT-185);
+    const edge=g.createRadialGradient(320,135,159,320,130,337);
+    edge.addColorStop(0,"#090e1400");
+    edge.addColorStop(1,"#090e14");
+    g.fillStyle=edge;
+    g.fillRect(0,0,WIDTH,HEIGHT);
+    const ceiling=g.createLinearGradient(0,0,0,46);
+    ceiling.addColorStop(0,"#090e14");
+    ceiling.addColorStop(1,"#090e1400");
+    g.fillStyle=ceiling;
+    g.fillRect(0,0,WIDTH,46);
+    return layer;
+  }
+
+  // The knight's face is an unadorned silver visor with one fracture.
+  // The boss and the walker share the same helmet. Left-facing steps mirror the profile.
+  const helmet = {
+    shell: new Path2D("M-34 93Q-34 57 0 57Q33 57 33 92L28 111L-28 111Z"),
+    front: new Path2D("M-31 88Q-29 60 0 60Q28 60 30 88L-1 94Z"),
+    jaw: new Path2D("M-30 96L-7 101L-6 114L-26 109ZM29 96L1 101L0 114L25 109Z"),
+    sideShell: new Path2D("M-33 91Q-33 57 0 57Q31 57 32 89L37 96L29 111L12 115L-27 110Z"),
+    profile: new Path2D("M-30 91Q-30 60 0 60Q26 60 29 86L2 90L9 98L33 94L27 107L13 112L-24 106Z"),
+    back: new Path2D("M-31 92Q-30 60 0 60Q28 60 30 92L25 109L0 114L-26 109Z"),
+    crack: new Path2D("M5 59L-4 76L3 80L-3 94L8 78L1 74L10 60Z")
+  };
+  function drawHelmet(g, eclipse, dir = 2) {
+    g.fillStyle = "#080f16";
+    g.fill(dir === 1 || dir === 3 ? helmet.sideShell : helmet.shell);
+    g.fillStyle = "#c5d3d5";
+    g.fill(dir === 2 ? helmet.front : dir === 0 ? helmet.back : helmet.profile);
+    if (dir === 2) g.fill(helmet.jaw);
+    if (eclipse) {
+      g.fillStyle = "#080f16";
+      g.fill(helmet.crack);
+    }
+  }
+  function buildKnight(eclipse) {
+    const layer = document.createElement("canvas");
+    layer.width = 640;
+    layer.height = 440;
+    const g = layer.getContext("2d");
+    g.scale(2,2);
+    g.translate(100,0);
+    const ink = "#080f16", cloth = "#ad3336", silver = "#c5d3d5";
+    const fill = (color, path) => {
+      g.fillStyle = color;
+      g.fill(new Path2D(path));
+    };
+    // Folded scarf, fixed to the same layer as the knight.
+    fill("#a63035","M20 108L71 74L118 82L161 51L204 42L183 58L197 61L157 71L123 101L77 96L23 122Z");
+    fill("#77272e","M71 74L118 82L123 101L77 96Z");
+    // Boots, cloak and a single flat blade.
+    fill(ink,"M-21 165H20L24 207H11L3 179H-5L-13 207H-26Z");
+    fill(ink,"M-19 105H20Q28 150 54 176L24 170L29 180Q0 176 -40 180Z");
+    fill(silver,"M-33 153L-43 146L-87 203L-72 196Z");
+    fill(ink,"M-52 143L-48 138L-24 156L-28 161Z");
+    fill(ink,"M-18 113Q-55 142 -38 148Q-29 151 -18 113Z");
+    drawHelmet(g, eclipse);
+    fill("#77272e","M-30 106L-5 113L31 104L24 121L-22 126Z");
+    fill(cloth,"M-31 106L-5 112L31 103L28 114L-6 121L-26 120Z");
+    return layer;
+  }
+
+  function drawBackdrop() {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(scenery,0,0,WIDTH,HEIGHT);
+    ctx.restore();
+  }
+  function drawBoss() {
+    const eclipse = game.dataset.stage === "2";
+    const t = reducedMotion.matches ? 0 : lastTime / 1000;
+    const victory = phase === "end" && outcome !== "패배";
+    const dodging = phase === "dodge" || phase === "dodgeIntro";
+    ctx.save();
+    ctx.translate(320,0);
+    ctx.imageSmoothingEnabled = true;
+    if (!victory && !(phase === "dodge" && chainPattern?.sector)) {
+      ctx.fillStyle="#050a10a6";
+      ctx.beginPath();
+      ctx.ellipse(0,207,51,3,0,0,2*Math.PI);
+      ctx.fill();
+      ctx.drawImage(knights[Number(eclipse)],-100,0,320,220);
+    }
+    for(let i=0;i<22;i++){
+      const y=202-((i*37+t*(4+i%5))%196);
+      const x=(i*173)%580-290+8*Math.sin(t*.45+i);
+      ctx.globalAlpha = .36 + .25*Math.cos(t+i);
+      ctx.fillStyle="#e9f4f5";
+      ctx.beginPath();
+      ctx.arc(x,y,i%4 ? .75 : 1.45,0,Math.PI*2);
+      ctx.fill();
+    }
+    if (dodging) {
+      ctx.globalAlpha = .54;
+      ctx.fillStyle = "#060a10";
+      ctx.fillRect(-320,0,640,HEIGHT);
+    }
+    ctx.restore();
+  }
+  function drawStrikeScene() {
+    const result = phase === "impact";
+    const hit = result ? strikes[2] : strikes.find(s => s.damage && phaseElapsed - s.hitAt < .28);
+    const age = result ? phaseElapsed : hit ? phaseElapsed - hit.hitAt : 0;
+    if (!hit?.damage || age >= .32) {
+      drawBoss();
+      return;
+    }
+    const perfect = hit.damage === hit.power;
+    const critical = result && perfect;
+    const side = hit === strikes[1] ? -1 : 1;
+    const still = reducedMotion.matches;
+    const color = perfect ? "#f4d45c" : "#a0efe1";
+    const duration = critical ? .30 : result ? .22 : .17;
+    const fade = Math.max(0, 1 - age / duration);
+    const strength = (critical ? 10 : result ? 6 : perfect ? 4 : 3) * fade ** 2;
+    ctx.save();
+    if (!still && strength > 0) {
+      ctx.translate(Math.round(side * strength * Math.cos(age * 104)), Math.round(strength * .6 * Math.sin(age * 83)));
+      drawBackdrop();
+    }
+    drawBoss();
+    ctx.translate(WIDTH / 2, 127);
+    ctx.scale(side, 1);
+    ctx.globalAlpha = fade;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = still ? 0 : 12;
+    const length = critical ? 92 : 66;
+    for (let i = 0; i < (result ? 2 : 1); i++) {
+      ctx.scale(1, i ? -1 : 1);
+      drawPixelShape(ctx, color, [-length, 49, -8, -6, length, -49, 8, 6]);
+      drawPixelShape(ctx, "#fff6cf", [-length, 49, -3, -3, length, -49, 3, 3]);
+    }
+    ctx.shadowBlur = 0;
+    if (!still) {
+      const t = age / .32;
+      const count = critical ? 24 : result ? 16 : 10;
+      ctx.globalAlpha = (1 - t) ** 2;
+      for (let i = 0; i < count; i++) {
+        const angle = i * 2.4;
+        const reach = (critical ? 155 : 110) * (.55 + (i % 5) * .11);
+        const r = 12 + reach * (1 - (1 - t) ** 3);
+        ctx.save();
+        ctx.translate(Math.cos(angle) * r, Math.sin(angle) * r * .62 + 20 * t * t);
+        ctx.rotate(angle);
+        ctx.fillStyle = i % 3 ? color : "#fff6cf";
+        ctx.fillRect(0, -1.5, (1 - t) * (6 + i % 9), 3);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  function drawAttackEffect() {
+    if (!attackFx?.damage) return;
+    const critical = strikes[2].damage === strikes[2].power;
+    const rise = reducedMotion.matches ? 0 : Math.min(1, phaseElapsed / .22);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, attackFx.timer / .25);
+    ctx.fillStyle = critical ? "#f4d45c" : "#fff6cf";
+    ctx.strokeStyle = "#101820";
+    ctx.lineWidth = 5;
+    ctx.font = critical ? "bold 34px Courier New" : "bold 28px Courier New";
+    ctx.textAlign = "center";
+    const label = `-${attackFx.damage}`;
+    ctx.strokeText(label, WIDTH / 2, 65 - rise * 19);
+    ctx.fillText(label, WIDTH / 2, 65 - rise * 19);
+    ctx.restore();
+  }
+  function sectorFocus() {
+    const { mode, timer } = chainPattern;
+    const remaining = reducedMotion.matches ? 0 : Math.max(0, timer / sectorResizeTime);
+    const t = mode === "closing" ? 1 - remaining : mode === "opening" ? remaining : 1;
+    return t * t * (3 - 2 * t);
+  }
+  function drawWalkingProfile(walk, step, lead) {
+    const shape = (color, points) => drawPixelShape(ctx, color, points);
+    const ink = "#080e16", steel = "#9daeb9", shadow = "#718694";
+    const still = reducedMotion.matches;
+    const halfStep = still ? 2.5 : (walk.stepLength ?? 7) / 2;
+    const reach = Math.cos(Math.PI * step);
+    const swing = still ? 0 : lead * reach;
+    const lift = still ? 0 : Math.sin(Math.PI * step);
+    // The planted boot travels backwards by exactly the distance the body advances.
+    for (const leg of [-1, 1]) {
+      const planted = leg === lead;
+      const x = planted ? halfStep * (1 - 2 * step) : -halfStep * reach - 1.6 * lift;
+      const y = 13 - (planted ? 0 : 2.7 * lift);
+      const knee = x * .5 + (planted ? 0 : 2 * lift);
+      shape(ink, [-3,4, 2,4, knee+2,8, x+2,y-2, x+3.5,y, x-2.5,y, knee-2,8]);
+      shape(leg === 1 ? steel : shadow, [x-2,y-3, x+1,y-3, x+3.5,y-1.5, x+3.5,y, x-2,y]);
+    }
+    ctx.translate(0, -.8 * lift);
+    const farHand = 2 + 4 * swing;
+    shape(shadow, [0,0, 3,0, farHand+1.5,4, farHand+1,6, farHand-2,6]);
+    shape(ink, [-5,-2, 4,-2, 5,7, -1,8, -9,7, -6,4]);
+    shape("#344653", [-4,0, 3,0, 4,6, -2,7, -6,6]);
+    const hand = -1 - 4 * swing;
+    shape(ink, [-4,0, 1,0, hand+2,6, hand-2,6]);
+    shape(steel, [hand-2,3, hand+1,3, hand+2,6, hand-1.5,6.5]);
+    shape("#a63137", [-4,-2, -12,-5, -18,-3, -13,-2, -7,1]);
+    ctx.save();
+    ctx.translate(.5, -29);
+    ctx.scale(.25, .25);
+    drawHelmet(ctx, chainPattern.enhanced, 1);
+    ctx.restore();
+    shape("#c14343", [-7,-3, 3,-1.5, 8,-2.5, 6,1, 1,2, -7,0]);
+  }
+  function drawSectorKnight(sector, focus) {
+    // A separate, small walker. Its feet follow distance travelled, not the render clock.
+    const { origin, walk } = sector;
+    const walking = chainPattern.mode === "sectorAim" && !walk.stopped;
+    const dir = walking ? walk.dir : 2;
+    const side = dir === 1 || dir === 3;
+    const stride = walking && !reducedMotion.matches ? walk.stride : 0;
+    const step = stride % 1;
+    const lead = Math.floor(stride) % 2 ? -1 : 1;
+    const swing = stride ? lead * (1 - 2 * step) : 0;
+    const lift = 4 * step * (1 - step);
+    const ink = "#080e16", steel = "#9daeb9";
+    const shape = (color, points) => drawPixelShape(ctx, color, points);
+    ctx.save();
+    ctx.translate(origin.x, origin.y - 20 * (1 - focus));
+    ctx.globalAlpha = focus;
+    if (dir === 3) ctx.scale(-1, 1);
+    ctx.fillStyle = "#050811bb";
+    ctx.beginPath();
+    ctx.ellipse(0, 13, 10, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (side) {
+      drawWalkingProfile(walk, step, lead);
+      ctx.restore();
+      return;
+    }
+    for (const foot of [-1, 1]) {
+      const x = foot * 3.5;
+      const y = 13 - (foot === -lead ? 4 * lift : 0) + sectorAxes[dir][1] * foot * swing * 1.6;
+      shape(ink, [foot*2-2,4, foot*2+2,4, x+3,y, x-3,y]);
+      ctx.fillStyle = foot === 1 ? steel : "#718694";
+      ctx.fillRect(x-2, y-3, 4.5, 2.5);
+    }
+    let recoilX = 0, recoilY = 0;
+    if (chainPattern.mode === "sectorHit" && !reducedMotion.matches) {
+      const age = sectorHitTime - chainPattern.timer;
+      const pull = -Math.sin(Math.PI * Math.min(1, age / CHAIN_EXTEND_DURATION));
+      const [ax, ay] = sectorThrust(sector.route[sector.step]);
+      recoilX = ax * pull;
+      recoilY = ay * pull;
+    }
+    ctx.translate(2.4 * recoilX, 2.4 * recoilY - 1.4 * lift);
+    shape(ink, [-5,-2, 5,-2, 7,7, 0,9, -7,7]);
+    shape("#344653", [-4,0, 4,0, 5,6, 0,7, -5,6]);
+    for (const arm of [-1, 1]) {
+      const x = arm * 6;
+      ctx.fillStyle = steel;
+      ctx.fillRect(x-1.5 + 3 * recoilX, 3 - arm*swing + 3 * recoilY, 3, 3.5);
+    }
+    ctx.save();
+    ctx.translate(0, -29);
+    ctx.scale(.25, .25);
+    drawHelmet(ctx, chainPattern.enhanced, dir);
+    ctx.restore();
+    shape("#a63137", [-5,-2, -13,-5, -18,-3, -13,-2, -8,1]);
+    shape("#c14343", [-7,-3, 0,-1, 7,-3, 6,1, -1,3, -7,1]);
+    ctx.restore();
+  }
+  function drawSectorChains(focus) {
+    const { sector, mode, timer } = chainPattern;
+    const { origin, route, step, impact } = sector;
+    const hit = mode === "sectorHit";
+    ctx.save();
+    ctx.translate(origin.x, origin.y);
+    if (mode === "sectorAim" || hit) {
+      const opacity = !hit && chainPattern.enhanced ? sectorWarningOpacity(sector.cueTime, timer) : 1;
+      if (opacity > 0) {
+        ctx.save();
+        drawSectorArea(route[step], sectorWalls(sector), hit, timer, opacity);
+        ctx.restore();
+      }
+    }
+    if (impact && !reducedMotion.matches) {
+      const age = phaseElapsed - impact.at;
+      const elapsed = impact.returnAt === null ? -1 : phaseElapsed - impact.returnAt;
+      const returning = !hit && elapsed >= 0 && elapsed < sectorReturnTime;
+      if (age < sectorChipTime || returning) {
+        // Follow the knight as it rises out of the arena after the third set.
+        ctx.translate(0, -20 * (1 - focus));
+        for (const dir of impact.dirs) {
+          ctx.save();
+          ctx.rotate(dir * Math.PI / 2);
+          forEachSectorChain(dir, impact.walls, (slope, depth, side, index) => {
+            if (returning) drawReturningChain(slope, depth, index, elapsed, focus);
+            if (age < sectorChipTime) drawSectorContact(slope, depth, side, index, age / sectorChipTime);
+          });
+          ctx.restore();
+        }
+      }
+    }
+    ctx.restore();
+    drawSectorKnight(sector, focus);
+  }
+  function forEachSectorChain(dir, walls, drawLink) {
+    const front = walls[dir];
+    for (let i = -3; i <= 3; i++) {
+      const slope = i * .29;
+      const side = walls[(dir + (i < 0 ? 3 : 1)) % 4];
+      const depth = i === 0 ? front : Math.min(front, side / Math.abs(slope));
+      drawLink(slope, depth, depth < front, i);
+    }
+  }
+  function drawSectorContact(slope, depth, side, index, t) {
+    ctx.save();
+    ctx.translate(slope * depth, -depth);
+    if (side) ctx.rotate(Math.sign(index) * Math.PI / 2);
+    // A bright notch on the struck wall, then slivers scattering inward.
+    const flash = Math.max(0, 1 - t * 1.9);
+    ctx.globalAlpha = flash;
+    ctx.fillStyle = "#a0efe1";
+    ctx.fillRect(-11, -3, 22, 6);
+    drawPixelShape(ctx, "#f2fff9", [-14,0, -3,-2, 0,-8, 3,-2, 14,0, 3,3, 0,15, -3,3]);
+    ctx.globalAlpha = 1 - t * t;
+    for (let j = 0; j < 5; j++) {
+      const seed = index * 7 + j * 3;
+      const angle = (j - 2) * .48 + .15 * Math.sin(seed);
+      const d = (13 + 21 * (.5 + .5 * Math.cos(seed))) * Math.sqrt(t);
+      ctx.save();
+      ctx.translate(Math.sin(angle) * d, Math.cos(angle) * d + t * t * 6);
+      ctx.rotate(-angle + t * Math.sin(seed) * 4);
+      drawPixelShape(ctx, j % 2 ? "#a4c2c1" : "#f2fff9", [0,-4, 1.7,0, 0,4 + 7*flash, -1.7,1]);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  function drawReturningChain(slope, depth, index, elapsed, focus) {
+    // The crest travels back from the wall before the outer strands let go.
+    const u = elapsed - .009 * Math.abs(index);
+    const t = Math.max(0, Math.min(1, (u - .085) / .187));
+    const release = t * t * (3 - 2 * t);
+    const length = depth * Math.hypot(1, slope);
+    // Take up slack as the final arena gets shorter and the knight rises.
+    const head = length * (1 - release ** 1.7) * (.55 + .45 * focus);
+    if (head < 3) return;
+    ctx.save();
+    ctx.rotate(Math.atan2(-1, slope));
+    ctx.globalAlpha = .82 * focus * Math.min(1, (sectorReturnTime - elapsed) / .085);
+    const wave = d => Math.sin(Math.PI * d / head) * Math.sin(Math.PI * (2 * d / head + u * 15)) * (3 + release * 6);
+    for (let d = head - 5, j = 0; d > 0; d -= 10, j++) {
+      const crest = Math.max(0, 1 - Math.abs(d / length - (1 - u / .132)) / .22);
+      const half = (j % 2 ? 1.25 : 3) + crest * 1.9;
+      ctx.save();
+      ctx.translate(d, wave(d));
+      ctx.rotate(Math.atan2(wave(d + 2) - wave(d - 2), 4));
+      ctx.beginPath();
+      ctx.roundRect(-6, -half, 12, 2 * half, Math.min(2, half));
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "#04090f";
+      ctx.stroke();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = crest > .36 ? "#ddfff9" : "#8098a4";
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.translate(head, 0);
+    drawPixelShape(ctx, "#b5e4df", [0,0, -5,-4, -9,0, -5,4]);
+    ctx.restore();
+  }
+  function sectorWarningOpacity(duration, remaining) {
+    // Reserve the final 100 ms for a clear gap, even between overlapping directions.
+    const fade = Math.max(0, Math.min(1, (remaining - sectorCueGap) / .1));
+    if (reducedMotion.matches) return fade;
+    const appear = Math.max(0, Math.min(1, (duration - remaining) / .06));
+    return appear * fade;
+  }
+  function drawSectorArea(dirs, walls, hit, timer, opacity) {
+    const color = hit ? "#a0efe1" : "#ff3838";
+    ctx.globalAlpha = opacity;
+    // Trace the outside of the active area once, without seams between adjacent fans.
+    const first = dirs.find(dir => !dirs.includes((dir + 3) % 4));
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    for (let i = 0; i < dirs.length; i++) {
+      const dir = (first + i) % 4;
+      const front = walls[dir], left = walls[(dir + 3) % 4], right = walls[(dir + 1) % 4];
+      ctx.save();
+      ctx.rotate(dir * Math.PI / 2);
+      if (left < front) ctx.lineTo(-left, -left);
+      ctx.lineTo(-Math.min(left, front), -front);
+      ctx.lineTo(Math.min(right, front), -front);
+      if (right < front) ctx.lineTo(right, -right);
+      ctx.restore();
+    }
+    ctx.closePath();
+    ctx.strokeStyle = color;
+    ctx.lineJoin = "bevel";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.clip();
+    ctx.fillStyle = color;
+    const cue = Math.max(0, Math.min(1, 1 - timer / chainPattern.sector.cueTime));
+    ctx.globalAlpha = opacity * (hit ? .3 : reducedMotion.matches ? .4 : chainPattern.enhanced ? .5 : .18 + .32 * Math.sin(cue * Math.PI));
+    ctx.fill();
+    ctx.globalAlpha = opacity;
+    for (const dir of dirs) drawSectorFan(dir, walls, hit, timer, color);
+  }
+  function drawSectorFan(dir, walls, hit, timer, color) {
+    const front = walls[dir];
+    ctx.save();
+    ctx.rotate(dir * Math.PI / 2);
+    if (hit) {
+      const progress = (sectorHitTime - timer) / CHAIN_EXTEND_DURATION;
+      const reach = reducedMotion.matches ? 1 : 1 - (1 - Math.min(1, progress)) ** 2;
+      forEachSectorChain(dir, walls, (slope, depth) => {
+        ctx.save();
+        ctx.rotate(Math.atan2(-1, slope));
+        ctx.scale(.66, .66);
+        drawChainLinks(depth * Math.hypot(slope, 1) * reach / .66);
+        ctx.restore();
+      });
+    } else {
+      // Keep the cue by the wall, clear of the moving knight and scarf.
+      ctx.translate(0, -front);
+      ctx.strokeStyle = "#ffaaaa";
+      ctx.lineWidth = 4;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(-14, 20);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(14, 20);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawLightningWarning() {
+    const finale = lightning.mode.startsWith("finale");
+    const sweep = lightning.mode === "sweepWarning";
+    const reverse = lightning.reverseColumns;
+    const lanes = reverse ? reverse.keys() : sweep ? lightning.sweepLanes : finale ? lightning.finaleLanes : lightningGroups[lightning.group];
+    const laneWidth = arena.w / (sweep ? lightning.sweepLaneCount : finale ? 5 : LIGHTNING_LANES);
+    const bottom = arena.y + arena.h;
+    const charge = reducedMotion.matches ? 1 : 1 - Math.max(0, lightning.timer) / (sweep || reverse ? lightning.warningDuration : .4);
+    ctx.save();
+    const crossing = sweep && lightning.sweepStep >= LIGHTNING_SWEEP_STEPS;
+    const previewStep = crossing
+      ? Math.min(LIGHTNING_CROSS_LANES - 1, Math.floor((1 - lightning.timer / lightning.warningDuration) * LIGHTNING_CROSS_LANES + 1e-9))
+      : -1;
+    if ((sweep && !crossing) || (reverse && lightning.reverseStep % 2)) {
+      const left = reverse ? Math.max(arena.x, lightning.lockX - 48) : arena.x + lightning.sweepSafeLane * laneWidth;
+      const safeWidth = reverse ? Math.min(arena.x + arena.w, lightning.lockX + 48) - left : laneWidth * lightning.sweepSafeWidth;
+      ctx.fillStyle = "#74e3cb24";
+      ctx.fillRect(left, arena.y, safeWidth, arena.h);
+      ctx.strokeStyle = "#89f4db";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(left + 2, arena.y + 2, safeWidth - 4, arena.h - 4);
+    }
+    for (const lane of lanes) {
+      if (crossing && Math.min(lane, LIGHTNING_CROSS_LANES - 1 - lane) > previewStep) continue;
+      const width = reverse?.[lane].width ?? laneWidth;
+      const left = reverse?.[lane].left ?? arena.x + lane * width;
+      const marker = Math.min(width - 7, finale || reverse ? 37 : 23);
+      const x = left + (width - marker) / 2;
+      const y = bottom - marker - 5;
+      const amber = crossing ? LIGHTNING_CROSS_ROUTE[previewStep].includes(lane)
+        : (lane + (charge > .65 ? 1 : 0)) % 3 === 0;
+      const color = amber ? "#ffc365" : "#ff7067";
+      ctx.fillStyle = amber ? "#ffc36515" : "#ff706715";
+      ctx.fillRect(left, arena.y, width, arena.h);
+      if (marker < 10) continue;
+      ctx.fillStyle = "#151219";
+      ctx.fillRect(x, y, marker, marker);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(x, y, marker, marker);
+      ctx.fillStyle = color;
+      const stem = Math.max(2.75, marker * .13);
+      const center = x + marker / 2 - stem / 2;
+      ctx.fillRect(center, y + marker * .23, stem, marker * .32);
+      ctx.fillRect(center, y + marker * .68, stem, stem);
+      if (crossing) ctx.fillRect(left + 3, bottom - 3, (width - 6) * charge, 3);
+    }
+    ctx.restore();
+  }
+  const lightningColors = ["#68f3b1", "#ffc458", "#a58aff", "#5bd8ff", "#ff7798"];
+  const boltEdges = [-.02, .075, -.085, .11, -.06, .09, -.10, .025, -.045, .055, 0];
+  function drawLightningColumn(strike, width, finale) {
+    const column = lightning.reverseColumns?.[strike.lane];
+    const left = column?.left ?? arena.x + strike.lane * width;
+    width = column?.width ?? width;
+    const center = left + width / 2;
+    const top = 12;
+    const bottom = arena.y + arena.h;
+    const length = bottom - top;
+    const remaining = Math.min(1, strike.timer / .16);
+    const color = lightningColors[(strike.lane + lightning.group + (finale ? 2 : 0)) % lightningColors.length];
+    const ridge = strike.lane % 2 === 0 ? 1 : -1;
+    const halfWidth = width * (finale ? .29 : .32);
+    const spine = (index) => center + width * ridge * boltEdges[index];
+
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = .11 + remaining * .15;
+    ctx.fillRect(left, arena.y, width, arena.h);
+    ctx.beginPath();
+    for (let i = 0; i < boltEdges.length; i++) {
+      ctx.lineTo(spine(i) - halfWidth * (i % 2 ? .62 : 1), top + length * i / (boltEdges.length - 1));
+    }
+    for (let i = boltEdges.length - 1; i >= 0; i--) {
+      ctx.lineTo(spine(i) + halfWidth * (i % 2 ? 1 : .68), top + length * i / (boltEdges.length - 1));
+    }
+    ctx.closePath();
+    ctx.globalAlpha = .28 + remaining * .62;
+    ctx.fill();
+    const coreWidth = width * (finale ? .25 : .32);
+    const core = reducedMotion.matches ? .76 : Math.min(1, Math.max(0, (remaining - .29) / .48));
+    if (core > 0) {
+      ctx.globalAlpha = core;
+      ctx.fillStyle = "#f7feff";
+      ctx.fillRect(center - coreWidth / 2, top, coreWidth, length);
+    }
+    ctx.globalAlpha = .26 + remaining * .55;
+    drawPixelShape(ctx, color, [
+      center - width * .46, bottom - width * .22, center - width * .16, bottom - width * .09,
+      center, bottom - width * .31, center + width * .13, bottom - width * .10,
+      center + width * .45, bottom - width * .23, center + width * .30, bottom,
+      center - width * .30, bottom
+    ]);
+    ctx.restore();
+  }
+  function drawLightningStrike() {
+    const finale = lightning.mode.startsWith("finale");
+    const sweep = lightning.mode === "sweepStrike";
+    const width = arena.w / (sweep ? lightning.sweepLaneCount : finale ? 5 : LIGHTNING_LANES);
+    for (const strike of lightning.activeStrikes) drawLightningColumn(strike, width, finale || sweep || !!lightning.reverseColumns);
+  }
+  function drawPanel(box) {
+    const combat = phase === "dodge" || phase === "dodgeIntro";
+    if (!combat && phase !== "fight" && phase !== "impact") return;
+    const { x, y, w, h } = box;
+    ctx.save();
+    ctx.fillStyle = combat ? "#0a0b1b" : "#090e14";
+    ctx.fillRect(x,y,w,h);
+    if (combat) {
+      ctx.strokeStyle = "#b5c7ce";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x,y,w,h);
+    }
+    ctx.restore();
+  }
+  function drawMeter() {
+    const width = 440, x = (WIDTH - width) / 2, y = 275;
+    const result = phase === "impact";
+    const active = result ? strikes[2] : strikes.find(s => s.damage === undefined);
+    const weak = active.weakOffset !== undefined;
+    const target = x + width * active.target;
+    const center = target + width * BAR_SPEED * (active.weakOffset ?? 0);
+    const radius = width * BAR_SPEED * (weak ? WEAK_TIME : PERFECT_TIME);
+    ctx.save();
+    ctx.fillStyle = "#070616";
+    ctx.fillRect(x-5,y-5,width+10,34);
+    ctx.strokeStyle = "#b29868";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x-4,y-4,width+8,32);
+    ctx.fillStyle = "#342d48";
+    ctx.fillRect(x, y, width, 24);
+    const range = width * BAR_SPEED * HIT_TIME;
+    ctx.fillStyle = "#32726b";
+    ctx.fillRect(target - range, y, range * 2, 24);
+    ctx.fillStyle = "#f7f2dc52";
+    for (let i=1; i<40; i++) {
+      const tick = i%5===0 ? 6 : 3;
+      ctx.fillRect(x+width*i/40, y+24-tick, 1, tick);
+    }
+    for (const edge of [x-5, x+width+5]) {
+      drawPixelShape(ctx,"#ebc787",[edge-5,y+12,edge,y+4,edge+5,y+12,edge,y+20]);
+    }
+    ctx.fillStyle = weak ? "#f4d45c" : "#a0efe1";
+    ctx.fillRect(center - radius, y, radius * 2, 24);
+    ctx.fillRect(center - 1, y - 5, 2, 34);
+    ctx.font = "bold 21px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(weak ? "◆ 약점" : active === strikes[0] ? "1타" : "2타", center, y - 15);
+    strikes.forEach((strike, i) => {
+      const { time, damage, power } = strike;
+      const color = damage === power ? "#ffda79" : damage === 0 ? "#ff888e" : "#a0efe1";
+      ctx.fillStyle = damage === undefined ? "#b6abc5" : color;
+      ctx.fillText(`${i + 1}타  ${damage === undefined ? "—" : damage || "MISS"}`, x + (i + .5) * width / 3, y + 59);
+      if (result || strike !== active) return;
+      const pos = strike.target + (phaseElapsed - time) * BAR_SPEED;
+      if (pos < 0 || pos > 1) return;
+      const mx = Math.round(x + pos * width);
+      if (!reducedMotion.matches) {
+        const tail = Math.min(46, mx - x);
+        const trail = ctx.createLinearGradient(mx - tail, 0, mx, 0);
+        trail.addColorStop(0, "rgba(255,245,217,0)");
+        trail.addColorStop(1, "rgba(255,245,217,.48)");
+        ctx.fillStyle = trail;
+        ctx.fillRect(mx - tail, y + 2, tail, 20);
+      }
+      ctx.fillStyle = "#101820";
+      ctx.fillRect(mx - 6, y - 9, 12, 42);
+      ctx.fillStyle = "#fff5d9";
+      ctx.fillRect(mx - 3, y - 8, 6, 40);
+    });
+    ctx.restore();
+  }
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    if (chainPattern?.sector?.marks === markLimit) {
+      // Capture the actual hit frame, including arena zoom and impact shake.
+      const { e, f, a } = ctx.getTransform();
+      chainPattern.sector.captive = { x: e / canvas.width, y: f / canvas.height, unit: a / canvas.width };
+    }
+    ctx.shadowBlur = 0;
+    drawDiamond(ctx, phaseElapsed < player.invulnerableUntil);
+    ctx.restore();
+  }
+  const diamondOutline = [0,-11,11,0,0,11,-11,0];
+  function drawDiamond(g, guarded) {
+    const r = player.r;
+    drawPixelShape(g, "#060d19", diamondOutline);
+    drawPixelShape(g, guarded ? "#ff8a9a" : "#44d4c5", [0,-r,r,0,0,r,-r,0]);
+    drawPixelShape(g, guarded ? "#ffdadd" : "#9dffed",[0,-r,r,0,0,3,-r,0]);
+    drawPixelShape(g, "#ffffff",[0,-5,3,0,0,4,-3,0]);
+  }
+  function drawMarks(sector) {
+    const age = phaseElapsed - sector.lastMark;
+    ctx.save();
+    ctx.translate(player.x, player.y - 20);
+    for (let i = 0; i < markLimit; i++) {
+      const active = i < sector.marks;
+      const fresh = i === sector.marks - 1 && age < .2;
+      ctx.save();
+      ctx.translate((i - (markLimit - 1) / 2) * 11, 0);
+      if (fresh && !reducedMotion.matches) {
+        const scale = 1 + .38 * (1 - age / .2);
+        ctx.scale(scale, scale);
+      }
+      drawPixelShape(ctx, "#070b14", [0,-7, 5,-2, 5,2, 0,7, -5,2, -5,-2]);
+      drawPixelShape(ctx, active ? "#ff4349" : "#a4b1ba", [0,-5.5, 4,0, 0,5.5, -4,0]);
+      drawPixelShape(ctx, active ? (fresh ? "#fff" : "#ffb0a1") : "#161c2a", [0,-3, 2,0, 0,3, -2,0]);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  const markHold = .15;
+  const executionDuration = markHold + 1.0;
+  const crossingFlight = .15, bindingFlight = .12;
+  // Launch, entry and exit on the viewport, link weight, tail release.
+  const crossingChains = [
+    [0,    .28, 1, .13, 0, 1.15, .38],
+    [.02,  .84, 0, .68, 1,  .76, .44],
+    [.04,    0,.92, .56, 0, 1.36, .52],
+    [.10,    1,.81, .61, 0, 1.12, .58],
+    [.12,    0,.21,   1,.76, 1.5, .67],
+    [.16,  .39, 0, .32, 1,  .94, .48],
+    [.24,  .55, 1, .95, 0, 1.26, .75],
+    [.26,    1,.09,   0,.54, 1.53],
+    [.33,    0,.68,   1,.88, 1.09],
+    [.36,  .81, 1, .76, 0, 1.32],
+    [.45,  .06, 0, .45, 1, 1.69],
+    [.49,  .67, 0, .42, 1, 1.05],
+    [.56,    1,.35,   0,.96, 1.63],
+    [.62,    0,.13,   1,.42, 1.23],
+    [.65,  .91, 1, .49, 0, 1.82],
+    [.69,  .12, 0, .21, 1, 1.46]
+  ];
+  const bindings = [
+    [.35, 64, .84, -1], [.43, -153, .89, -1],
+    [.47, 116, .91, 1], [.51, -27, 1.05, 1]
+  ];
+  const ironLink = new Path2D("M-17 0L-9 -6H2L10 -11L8 -6L17 0L8 6L10 11L2 6H-9Z M-9 0L-5 -2H6L10 0L6 2H-5Z");
+  const ironTip = new Path2D("M0 0L-29 -11L-23 -4L-38 -6L-31 0L-38 6L-23 4L-29 11Z");
+  function beginExecution() {
+    // Hold the final mark on the last gameplay frame before covering the viewport.
+    hint.textContent = `표식 ${markLimit}개가 모두 새겨졌다.`;
+    draw();
+    chainPattern.sector.captive.impacts = [];
+    clearMovement();
+    setPhase("execution");
+    execution.hidden = false;
+  }
+  function drawBinding(g, edge, tip, size) {
+    g.save();
+    g.translate(tip, 0);
+    g.scale(-size, size);
+    g.fill(ironTip);
+    g.translate(-30, 0);
+    for (let d = 30; d * size < edge - tip; d += 26) {
+      g.fill(ironLink, "evenodd");
+      g.fillRect(-19,-1.5,12,3);
+      g.translate(-26,0);
+    }
+    g.restore();
+  }
+  function crossingPaths(w, h, size) {
+    return crossingChains.map(([start, x0, y0, x1, y1, weight, release]) => {
+      if (h > w) [x0, y0, x1, y1] = [y0, x0, y1, x1];
+      const dx = (x1 - x0) * w, dy = (y1 - y0) * h;
+      const linkScale = size * weight;
+      const padding = linkScale * 55;
+      const length = Math.hypot(dx, dy) + 2 * padding;
+      // The tip crosses the far edge before it finishes travelling offscreen.
+      const contact = start + crossingFlight * (length - padding) / length;
+      return { start, release, x: x0*w, y: y0*h, angle: Math.atan2(dy, dx),
+        length, padding, linkScale, contact };
+    });
+  }
+  function executionJolt(t, paths, impacts) {
+    let x = 0, y = 0;
+    const pulses = [];
+    function strike(id, contact, angle, clasp) {
+      if (impacts[id] === undefined) {
+        if (t + 1e-9 < contact) return;
+        impacts[id] = t;
+        // Batch simultaneous contacts so a second vibration doesn't cancel the first.
+        if (pulses.length) pulses.push(5);
+        pulses.push(clasp ? 18 : 10);
+      }
+      const age = t - impacts[id];
+      if (age < 0 || age >= .075) return;
+      const kick = (clasp ? 7 : 4) * Math.cos(age * 110) * (1 - age / .075) ** 2;
+      x += Math.cos(angle) * kick;
+      y += Math.sin(angle) * kick;
+    }
+    paths.forEach(({ contact, angle }, i) => strike(i, contact, angle, false));
+    bindings.forEach(([start, degrees], i) =>
+      strike(paths.length + i, start + bindingFlight, degrees * Math.PI / 180 + Math.PI, true));
+    if (pulses.length && navigator.vibrate) navigator.vibrate(pulses);
+    const limit = Math.max(1, Math.hypot(x, y) / 8);
+    return { x: x / limit, y: y / limit };
+  }
+  function drawCrossingChains(g, paths, progress) {
+    for (const { start, release, x, y, angle, padding, length, linkScale } of paths) {
+      const reach = progress(start, crossingFlight);
+      const tail = release ? progress(release, .18) : 0;
+      if (!reach || tail === 1) continue;
+      // Advance the links with the retreating tail, keeping the tip offscreen.
+      const slide = (length * tail) % (26 * linkScale);
+      g.save();
+      g.translate(x, y);
+      g.rotate(angle + Math.PI);
+      drawBinding(g, padding - length * tail, padding - length * reach - slide, linkScale);
+      g.restore();
+    }
+  }
+  function wrapBinding(g, radius, progress) {
+    // Reveal the near half of the loop from the incoming chain, link by link.
+    g.save();
+    g.scale(radius, radius);
+    g.beginPath();
+    g.rect(1.2 - 2.4 * progress, -.5, 2.4, 1.2);
+    g.clip();
+    for (let i = 0; i < 5; i++) {
+      const x = .8 - i * .4;
+      g.save();
+      g.translate(x, .22 * (1 - x*x));
+      g.rotate(Math.atan(-.44*x));
+      g.scale(.017, .023);
+      g.fill(ironLink, "evenodd");
+      g.fillRect(-17, -1.5, 8, 3);
+      g.restore();
+    }
+    g.restore();
+  }
+  function drawExecution(elapsed) {
+    const g = executionCtx, t = elapsed - markHold;
+    const w = execution.clientWidth, h = execution.clientHeight;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.round(w * scale), height = Math.round(h * scale);
+    if (execution.width !== width || execution.height !== height) {
+      execution.width = width;
+      execution.height = height;
+    }
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    g.clearRect(0, 0, w, h);
+    if (t < 0) return;
+    const still = reducedMotion.matches;
+    g.fillStyle = still ? "#9b141d" : "#f11c22";
+    g.fillRect(0, 0, w, h);
+    const rect = canvas.getBoundingClientRect();
+    const captive = chainPattern.sector.captive;
+    const x = rect.left + rect.width * captive.x, y = rect.top + rect.height * captive.y;
+    const progress = (start, duration) => still ? 1 : Math.min(1, Math.max(0, (t - start) / duration));
+    const tighten = progress(.73, .09);
+    const unit = captive.unit * rect.width;
+    const radius = 11 * unit;
+    const loop = radius * (1.45 - .56 * tighten);
+    const linkSize = Math.max(8, Math.min(w,h) * .021) / 16;
+    if (captive.width !== w || captive.height !== h) {
+      captive.width = w;
+      captive.height = h;
+      captive.paths = crossingPaths(w, h, linkSize * 1.15);
+    }
+    const jolt = still ? { x: 0, y: 0 } : executionJolt(t, captive.paths, captive.impacts);
+    g.fillStyle = "#060508";
+    g.save();
+    g.translate(jolt.x, jolt.y);
+    drawCrossingChains(g, captive.paths, progress);
+    g.restore();
+    g.save();
+    g.translate(x, y);
+    for (const [start, degrees, weight, winding] of bindings) {
+      const reach = progress(start, bindingFlight);
+      if (!reach) continue;
+      const angle = degrees * Math.PI / 180;
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      const edge = Math.min((dx > 0 ? w - x : -x) / dx, (dy > 0 ? h - y : -y) / dy) + 40;
+      g.save();
+      // The outer end recoils with the screen while the knot stays on the diamond.
+      g.rotate(angle + (dx * jolt.y - dy * jolt.x) / edge);
+      drawBinding(g, edge, edge + (loop - edge) * reach, linkSize * weight);
+      if (reach === 1) {
+        g.scale(1, winding);
+        g.beginPath();
+        g.ellipse(0, 0, loop, loop * .22, 0, Math.PI, 2*Math.PI);
+        g.strokeStyle = g.fillStyle;
+        g.lineWidth = loop * .16;
+        g.stroke();
+      }
+      g.restore();
+    }
+    g.save();
+    g.scale(unit, unit);
+    drawPixelShape(g, "#000000", diamondOutline);
+    g.restore();
+    for (const [start, degrees, , winding] of bindings) {
+      const wind = progress(start + bindingFlight, .1);
+      if (!wind) continue;
+      g.save();
+      g.rotate(degrees * Math.PI / 180);
+      g.scale(1, winding);
+      wrapBinding(g, loop, wind);
+      g.restore();
+    }
+    g.restore();
+    if (t > .86) {
+      g.fillStyle = `rgba(8,10,15,${Math.min(1,(t-.86)/.14)})`;
+      g.fillRect(0,0,w,h);
+    }
+  }
+  function draw() {
+    if (phase === "execution") {
+      drawExecution(phaseElapsed);
+      return;
+    }
+    drawBackdrop();
+    const giantBurst = starPattern?.burstEffects.find(effect => effect.giant && effect.age < GIANT_STAR_SHAKE_DURATION);
+    const push = chainPattern?.sector?.push;
+    const pushed = push?.remaining > 0;
+    const slam = chainPattern?.slam;
+    const shakeDuration = pushed ? sectorPushTime : giantBurst ? GIANT_STAR_SHAKE_DURATION : LIGHTNING_SHAKE_DURATION;
+    const shakeTimer = pushed ? push.remaining : giantBurst ? shakeDuration - giantBurst.age : lightning?.shakeTimer;
+    const shake = phase === "dodge" && (slam || shakeTimer > 0) && !reducedMotion.matches;
+    if (shake && slam) {
+      const kick = slam.strength * Math.cos(slam.age * 86) * (1 - slam.age / CHAIN_SLAM_DURATION) ** 2;
+      ctx.save();
+      ctx.translate(Math.round(slam.x * kick), Math.round(slam.y * kick));
+      drawBackdrop();
+    } else if (shake) {
+      const strength = shakeTimer / shakeDuration;
+      const elapsed = shakeDuration - shakeTimer;
+      const x = pushed ? (push.ax * 9 + push.ay * 3) * Math.cos(elapsed * 110)
+        : giantBurst ? Math.cos(elapsed * 78) * 11 : Math.cos(elapsed * 110) * 4;
+      const y = pushed ? (push.ay * 9 - push.ax * 3) * Math.cos(elapsed * 135)
+        : giantBurst ? Math.sin(elapsed * 108 + .65) * 7 : Math.sin(elapsed * 145) * 2;
+      ctx.save();
+      ctx.translate(Math.round(x * strength), Math.round(y * strength));
+      drawBackdrop();
+    }
+    if (phase === "fight" || phase === "impact") drawStrikeScene();
+    else drawBoss();
+    if (phase !== "dodge" && phase !== "dodgeIntro") {
+      drawPanel(panel);
+      if (phase === "fight" || phase === "impact") drawMeter();
+      if (phase === "impact") drawAttackEffect();
+      return;
+    }
+    const progress = phase === "dodgeIntro" && !reducedMotion.matches ? Math.min(1, phaseElapsed / .22) : 1;
+    const eased = 1 - (1 - progress) ** 3;
+    const movingPanel = {};
+    for (const key of ["x", "y", "w", "h"]) movingPanel[key] = panel[key] + (arena[key] - panel[key]) * eased;
+    const sector = chainPattern?.sector;
+    const focus = sector ? sectorFocus() : 0;
+    if (sector) {
+      // Enlarge the entire square around its bottom edge, including the player.
+      const zoom = 1 + .5 * focus;
+      ctx.save();
+      ctx.translate(sectorCenter.x, arena.y + arena.h);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-sectorCenter.x, -sector.box.y - sector.box.h);
+    }
+    drawPanel(sector?.box ?? movingPanel);
+    if (progress < 1) return;
+    if (sector) drawSectorChains(focus);
+    else if (chainPattern) drawChainPattern();
+    if (echoPattern) drawEchoPattern();
+    if (vortexPattern) drawVortexPattern();
+    if (starPattern) drawStarPattern();
+
+    if (lightning?.mode === "warning" || lightning?.mode.endsWith("Warning")) drawLightningWarning();
+    if (lightning?.mode === "strike" || lightning?.mode.endsWith("Strike")) drawLightningStrike();
+    drawPlayer();
+    if (sector && chainPattern.mode !== "opening") drawMarks(sector);
+    if (sector) ctx.restore();
+    if (shake) ctx.restore();
+  }
+  function frame(time) {
+    const dt = Math.min((time - lastTime) / 1000 || 0, .05);
+    lastTime = time;
+    phaseElapsed += dt;
+    if (phase === "execution") {
+      if (phaseElapsed >= executionDuration) finish("패배", `표식 ${markLimit}개가 모두 새겨지자 녹스의 사슬이 조여들었다.`);
+    } else if (phase === "transition") {
+      transitionTimer -= dt;
+      if (transitionTimer <= 0) {
+        const action = transitionAction;
+        transitionAction = null;
+        if (action) action();
+      }
+    } else if (phase === "fight") {
+      updateCombo();
+    } else if (phase === "impact") {
+      attackFx.timer -= dt;
+      if (attackFx.timer <= 0) {
+        attackFx = null;
+        if (boss.hp === 0) finish("전투 승리", "녹스의 검이 부서지고 성문이 열린다.");
+        else beginEnemyTurn();
+      }
+    } else if (phase === "dodgeIntro") {
+      movePlayer(dt);
+      dodgeIntroTimer -= dt;
+      if (dodgeIntroTimer <= 0) startEnemyAttack();
+    } else if (phase === "dodge") updateDodge(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  const backward = ["arrowleft", "arrowup", "a", "w"];
+  const forward = ["arrowright", "arrowdown", "d", "s"];
+  function selectAction(direction) {
+    const count = commands.children.length;
+    let index = menuIndex;
+    do {
+      index = (index + direction + count) % count;
+    } while (commands.children[index].disabled);
+    commands.children[index].focus({ preventScroll: true });
+  }
+  window.addEventListener("keydown", event => {
+    if (event.target instanceof HTMLButtonElement && practice.contains(event.target) && (event.key === "Enter" || event.key === " ")) return; // DEV_PATTERNS
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const key = event.key.toLowerCase();
+    const direction = backward.includes(key) ? -1 : forward.includes(key) ? 1 : 0;
+    if (direction) {
+      event.preventDefault();
+      if (phase === "dodge" || phase === "dodgeIntro") keys.add(key);
+      else if (phase === "menu") selectAction(direction);
+      return;
+    }
+    if (key === "escape" && commandMode === "act" && phase === "menu") {
+      event.preventDefault();
+      commandMode = "main";
+      menuIndex = 1;
+      renderCommands();
+      return;
+    }
+    if (phase === "menu" && /^[1-4]$/.test(key)) {
+      if (!event.repeat) commands.children[Number(key) - 1].click();
+      return;
+    }
+    if (key !== "enter" && key !== " ") return;
+    if (event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    if (commands.hidden) return;
+    event.preventDefault();
+    const focused = event.target instanceof HTMLButtonElement && commands.contains(event.target) ? event.target : null;
+    const button = focused || (phase === "menu" ? commands.children[menuIndex] : commands.firstElementChild);
+    button?.click();
+  });
+  function moveStick(event) {
+    if (event.pointerId !== stick.pointer) return;
+    const rect = joystick.getBoundingClientRect();
+    const x = event.clientX - rect.left - rect.width / 2;
+    const y = event.clientY - rect.top - rect.height / 2;
+    const distance = Math.hypot(x, y);
+    const radius = (rect.width - grip.getBoundingClientRect().width) / 2;
+    if (radius <= 0) return resetStick();
+    // Ignore tiny movements near the center and reach full speed before the rim.
+    const reach = Math.min(distance, radius);
+    const strength = Math.max(0, Math.min(1, (reach / radius - .12) / .70));
+    const nx = x / (distance || 1), ny = y / (distance || 1);
+    stick.x = nx * strength;
+    stick.y = ny * strength;
+    grip.style.transform = `translate(${nx * reach}px, ${ny * reach}px)`;
+  }
+  function resetStick(event) {
+    if (stick.pointer === null || (event && event.pointerId !== stick.pointer)) return;
+    const pointer = stick.pointer;
+    stick.pointer = null;
+    stick.x = stick.y = 0;
+    joystick.removeAttribute("data-held");
+    grip.style.transform = "";
+    if (joystick.hasPointerCapture(pointer)) joystick.releasePointerCapture(pointer);
+  }
+  joystick.addEventListener("pointerdown", event => {
+    if (joystick.hidden || stick.pointer !== null || event.button !== 0) return;
+    event.preventDefault();
+    joystick.setPointerCapture(event.pointerId);
+    stick.pointer = event.pointerId;
+    joystick.setAttribute("data-held", "");
+    moveStick(event);
+  });
+  joystick.addEventListener("pointermove", moveStick);
+  joystick.addEventListener("pointerup", resetStick);
+  joystick.addEventListener("pointercancel", resetStick);
+  joystick.addEventListener("lostpointercapture", resetStick);
+  joystick.addEventListener("contextmenu", event => event.preventDefault());
+  function clearMovement() {
+    keys.clear();
+    resetStick();
+  }
+  window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+  window.addEventListener("blur", clearMovement);
+  window.addEventListener("resize", () => resetStick());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearMovement();
+  });
+  const skies = [buildScenery(false), buildScenery(true)];
+  const knights = [buildKnight(false), buildKnight(true)];
+  let scenery = skies[0];
+  const starHalo = buildStarHalo();
+  new ResizeObserver(resize).observe(canvas);
+  window.addEventListener("resize", resize);
+  placePlayer();
+  updateHud();
+  resize();
+  setPhase("menu");
+  draw();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
