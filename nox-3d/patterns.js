@@ -203,7 +203,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     hint.textContent = turnCount === PATTERNS_PER_PHASE + 1
       ? "2페이즈 · 강화된 별 공격이 시작됩니다."
       : currentPattern().id === "blades" ? "마주 오는 칼날을 피해 움직이는 틈을 따라가세요."
-      : currentPattern().id === "watch" ? "등불이 멈추면 가만히 있다가, 빛이 거두어지면 틈으로 피하세요."
+      : currentPattern().id === "watch" ? "등불이 비추는 틈에 들어가 빛을 따라가세요."
       : "녹스가 공격을 준비합니다. 마름모를 움직여 피하세요.";
     setPhase("dodgeIntro");
   }
@@ -443,8 +443,8 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     const label = round === 1 ? "첫" : round === sectorRounds ? "마지막" : "다음";
     const warning = marks === markLimit - 1 ? "한 번 더 맞으면 즉사합니다." : `표식이 ${markLimit}개 쌓이면 즉사합니다.`;
     hint.textContent = label + " 세트 · " + (chainPattern.enhanced
-      ? "먼지가 없는 곳으로 피하세요. "
-      : "먼지가 이는 순서를 기억하세요. ") + warning;
+      ? "빗금이 없는 곳으로 피하세요. "
+      : "빗금이 그어지는 순서를 기억하세요. ") + warning;
   }
   function beginSectorChains() {
     const remainingStarts = [0, 1, 2, 3];
@@ -1461,7 +1461,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   const opening = { start: 2.68, stop: 2.88 };
   const returnThrust = { start: 3.29, stop: 3.43 };
   const rewind = { start: 3.46, stop: 4.20 };
-  const bladeHeight = 86, cutDuration = .18;
+  const bladeHeight = 86, cutDuration = .44;
   function intervalProgress(time, start, end) {
     return Math.min(1, Math.max(0, (time - start) / (end - start)));
   }
@@ -1475,7 +1475,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   function startKnightPattern(id, enhanced) {
     const blades = id === "blades";
     knightPattern = {
-      blades, enhanced, round: 0, start: 0, count: blades || enhanced ? 3 : 4,
+      blades, enhanced, round: 0, start: 0, count: blades || enhanced ? 3 : 5,
       horizontal: !blades && random() < .5
     };
     prepareKnightRound(knightPattern, player.x, player.y);
@@ -1497,17 +1497,17 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       p.duration = p.enhanced ? 4.55 : 3.04;
     } else {
       if (p.round) p.horizontal = !p.horizontal;
-      p.halfGap = p.enhanced ? 24 : 27;
+      p.halfGap = p.enhanced ? 22 : 25;
       p.looks = [];
-      let at = random() < .5 ? .50 : .66;
+      let at = .24 + random() * .12;
       for (let i = 0; i < (p.enhanced ? 2 : 1); i++) {
         const horizontal = i === 0 ? p.horizontal : !p.horizontal;
-        const release = at + (random() < .5 ? .30 : .46);
-        const cut = release + (horizontal ? .56 : .64) - (p.enhanced ? .06 : 0);
-        p.looks.push({ at, horizontal, release, cut, slash: {} });
-        at = cut + .24;
+        const lead = (horizontal ? .67 : .78) - (p.enhanced ? .055 : 0);
+        const cut = at + lead;
+        p.looks.push({ at, horizontal, cut, lanes: [] });
+        at = cut + cutDuration + .09;
       }
-      p.duration = at + .12;
+      p.duration = at + .075;
     }
   }
   function knightImpact(p, x, y, strength, pulse) {
@@ -1543,40 +1543,42 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     }
     return contact(p.short, v) || contact(p.long, arena.h - v);
   }
+  // The lamp sets the opening once. The moving steel, the warning and
+  // the collision test all use these same lane centers.
+  function aimWatch(p, look, x, y) {
+    const { horizontal } = look;
+    const extent = horizontal ? arena.h : arena.w;
+    const pos = horizontal ? y - arena.y : x - arena.x;
+    const margin = p.halfGap + 6;
+    const room = center => Math.max(center, extent - center) - margin;
+    const distance = horizontal ? 58 + random() * 14 : 78 + random() * 16;
+    const from = offsetTarget(pos, extent, margin, Math.min(room(pos), distance));
+    const drift = Math.min(room(from), 46 + random() * 6);
+    const to = offsetTarget(from, extent, margin, drift);
+    if (look !== p.looks[0]) {
+      // The first gap sweeps back while the perpendicular gap opens.
+      const first = p.looks[0].lanes[0];
+      look.lanes.push({horizontal: first.horizontal, from: first.to, to: first.from});
+    }
+    look.lanes.push({horizontal, from, to});
+    if (!reducedMotion.matches) navigator.vibrate?.(12);
+  }
   function updateWatch(p, last, x, y) {
-    const t = p.time;
-    for (const look of p.looks) {
-      if (t < look.at) break;
-      if (look.target === undefined) {
-        const extent = look.horizontal ? arena.h : arena.w;
-        const pos = look.horizontal ? y - arena.y : x - arena.x;
-        const distance = look.horizontal ? 50 + random() * 14 : 66 + random() * 16;
-        // At mid-height, use the roomier side and always leave steel against the wall.
-        const step = Math.min(distance, Math.max(pos, extent - pos) - p.halfGap - 6);
-        look.target = offsetTarget(pos, extent, p.halfGap + 6, step);
-        if (!reducedMotion.matches) navigator.vibrate?.(12);
-      }
-      if (t < look.release) {
-        if (t < look.at + .06) {
-          look.x = x;
-          look.y = y;
-        } else if (!look.hitApplied && Math.hypot(x - look.x, y - look.y) > 7) {
-          if (damagePlayer(8, look)) return true;
-          if (look.hitApplied) knightImpact(p, .45, 1, 4, 28);
-        }
-      }
-      if (t < look.cut || t >= look.cut + cutDuration) continue;
-      const cross = look !== p.looks[0];
-      if (last < look.cut) {
-        const axis = look.horizontal ? 1 : 0;
-        knightImpact(p, cross ? .7 : axis, cross ? .7 : 1 - axis,
-          cross ? 9 : 6, cross ? [45, 20, 25] : 36);
-      }
-      // First cut before the second gaze, then both axes share a single final hit.
-      if (!look.slash.hitApplied && p.looks.some(mark => mark.cut <= look.cut &&
-        Math.abs((mark.horizontal ? y - arena.y : x - arena.x) - mark.target) + player.r >= p.halfGap)) {
-        return damagePlayer(8, look.slash);
-      }
+    const look = currentLook(p);
+    if (!look || p.time < look.at) return false;
+    if (!look.lanes.length) aimWatch(p, look, x, y);
+    const progress = intervalProgress(p.time, look.cut, look.cut + cutDuration);
+    for (const lane of look.lanes) lane.center = lane.from + (lane.to - lane.from) * progress;
+    if (p.time < look.cut) return false;
+    if (last < look.cut) {
+      const cross = look.lanes.length === 2;
+      knightImpact(p, cross ? .7 : Number(look.horizontal), cross ? .7 : Number(!look.horizontal),
+        cross ? 9 : 6, cross ? [45, 20, 25] : 36);
+    }
+    // A crossing is one strike, even when the diamond touches both rows.
+    if (!look.hitApplied && look.lanes.some(lane =>
+      Math.abs((lane.horizontal ? y - arena.y : x - arena.x) - lane.center) + player.r >= p.halfGap)) {
+      return damagePlayer(8, look);
     }
     return false;
   }
@@ -1591,11 +1593,10 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
         : "틈을 따라 되돌아가세요!";
     } else {
       const look = currentLook(p);
-      const next = p.looks.find(a => p.time < a.cut);
-      text = look && p.time >= look.at ? "정지!"
-        : p.looks.some(a => p.time >= a.cut && p.time < a.cut + cutDuration) ? "쇠살 발사!"
-        : !next ? "틈을 지키세요." : next.target === undefined ? "등불이 나를 비추면 멈추세요."
-        : next === p.looks[0] ? "흔적이 없는 틈으로 피하세요!" : "두 틈이 겹치는 곳으로!";
+      text = !look || p.time < look.at ? "등불이 비출 곳을 보세요."
+        : look.lanes.length === 2 ? "두 틈이 겹치는 곳을 대각선으로 따라가세요!"
+        : p.time < look.cut ? "빛이 비추는 틈으로 들어가세요!"
+        : "움직이는 틈을 따라가세요!";
     }
     if (hint.textContent !== text) hint.textContent = text;
   }
@@ -1785,11 +1786,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     ctx.restore();
   }
   function currentLook(p) {
-    return p.looks.find(look => p.time < look.release);
-  }
-  function gazeCharge(p, look) {
-    const start = look === p.looks[0] ? 0 : p.looks[0].release;
-    return intervalProgress(p.time, start, look.at);
+    return p.looks.find(look => p.time < look.cut + cutDuration);
   }
   // Cold air and grit expelled by the slots give the player advance notice
   // of the exact banks about to move. No border is drawn around the steel.
@@ -1856,18 +1853,17 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     }
   }
   function drawWatchRound(p) {
-    const attack = p.looks.find(a=>p.time<a.cut+cutDuration);
-    if (!attack) return;
+    const attack = currentLook(p);
+    if (!attack || p.time >= attack.cut) return;
     const charge=intervalProgress(p.time,attack.at,attack.cut);
-    for (const mark of p.looks) {
-      if(mark.target===undefined)continue;
+    for (const mark of attack.lanes) {
       const span=mark.horizontal?arena.h:arena.w;
       const length=mark.horizontal?arena.w:arena.h;
       ctx.save();
       if (!mark.horizontal) {
         ctx.translate(0,arena.h);ctx.rotate(-Math.PI/2);
       }
-      for(const [start,end] of [[0,mark.target-p.halfGap],[mark.target+p.halfGap,span]]){
+      for(const [start,end] of [[0,mark.center-p.halfGap],[mark.center+p.halfGap,span]]){
         const count=Math.max(1,Math.ceil((end-start)/18));
         const step=(end-start)/count;
         for(let i=0;i<count;i++){
@@ -2161,7 +2157,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     drawMeter, resolveFight, startFight,
     acceptReward() { if (phase === "reward") setPhase("menu"); },
     drawExecution, echoShardPosition, vortexCenter, vortexParticlePosition,
-    groupChainWarnings, sectorWarningOpacity, forEachSectorChain, sectorWalls, sectorPosition, currentLook, gazeCharge,
+    groupChainWarnings, sectorWarningOpacity, forEachSectorChain, sectorWalls, sectorPosition, currentLook,
     shortThrust, longThrust, returnThrust, opening, bladeHeight, cutDuration, spiralStarPosition, ECHO_SHARD_RADIUS, VORTEX_ORBITERS,
     CHAIN_EXTEND_DURATION, CHAIN_SLAM_DURATION, sectorHitTime, sectorReturnTime,
     get phase() { return phase; },

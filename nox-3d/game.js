@@ -3,7 +3,7 @@
 // at flipbook speed. Heroes, collisions and the timing cursor use real time.
 (async function(){
 'use strict';
-const {sin,cos,sqrt,abs,min,max,pow,atan2,PI}=Math,TAU=2*PI;
+const {sin,cos,abs,min,max,atan2,PI}=Math,TAU=2*PI;
 const clamp=(v,lo=0,hi=1)=>max(lo,min(hi,v)),mix=(a,b,t)=>a+(b-a)*t;
 const ease=t=>clamp(t)**2*(3-2*clamp(t)),ang=t=>atan2(sin(t),cos(t));
 const $=id=>document.getElementById(id),world=$('world'),hud=$('hud'),pen=hud.getContext('2d');
@@ -12,7 +12,7 @@ const touch=matchMedia('(pointer:coarse)').matches;
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const test=new URLSearchParams(location.search).get('noxQA')==='deterministic';
 let c=paper,W,H,dpr,quality=touch?.86:1,time=0,age=0,frame=0,state='home',phase2=false;
-let hurt=0,quake=0,flash=0,walk=0,stepBeat=0;
+let hurt=0,quake=0,walk=0,stepBeat=0;
 const sheet=document.createElement('canvas');
 const INK='#252639',BLUE='#314580',RED='#bb3536',FAINT='#727284',TEAL='#008974';
 const PAGE='#fffbea',YELLOW='#f8cb54',LIGHT='#d2deed',PINK='#f7b5a2';
@@ -117,7 +117,7 @@ function arrow(x,y,u,v,col=BLUE){
 function resize(){
  W=innerWidth;H=innerHeight;dpr=min(2,devicePixelRatio);
  for(const surface of [world,hud,sheet]){
-   const scale=surface===hud?dpr:min(dpr,quality*2.2);
+   const scale=surface===hud?dpr:quality>.7?min(dpr,quality*2):min(dpr*.8,1.1);
    surface.width=max(1,Math.round(W*scale));surface.height=max(1,Math.round(H*scale));
    surface.getContext('2d').setTransform(surface.width/W,0,0,surface.height/H,0,0);
  }
@@ -169,11 +169,12 @@ function castle(x,y,k,home){
      }
      c.restore();
    }
-   turret(-240,0,1,phase2?RED:'#b0bad0');turret(237,-5,-1,phase2?RED:'#b0bad0');
+   const flag=phase2?RED:'#b0bad0';
+   turret(-207,0,1,flag);turret(207,-3,-1,flag);
    if(home){
      oval(98,-237,36,37,INK,2.2,YELLOW);
      oval(109,-247,34,35,INK,2,'#faf6e8');
-     for(const [u,v,r] of [[49,-247,7],[159,-200,9],[181,-258,6],[-107,-212,5],[-69,-241,9]])star(u,v,r,u,BLUE,PAGE);
+     for(const [u,v,r] of [[49,-247,7],[-159,-180,8],[181,-258,6],[-107,-212,5],[-69,-241,9]])star(u,v,r,u,BLUE,PAGE);
      for(let i=0;i<6;i++)dash(-41+i*9,-246+abs(i-2)*4,-27+i*6,-223+abs(i-2)*3,RED,2);
    }
  });
@@ -207,7 +208,7 @@ function dais(x,y,k){
    hatch(-40,-51,80,16,INK,6);
  });
 }
-function scarf(x,y,k,walk){
+function scarf(x,y,k){
  const w=reduced?0:sin(frame*1.2)*5,shove=ring((time-impactTime)/.48);
  const tip=w-14*shove;
  place(x,y,k,0,()=>{
@@ -249,7 +250,7 @@ function nox(x,y,k,walking=false,moving=false){
        oval(j*(29-8*s),-54,6,7,INK,3,PAGE);
      }
      trace([-21,-98,21,-98,10,-51,-11,-51],INK,3,BLUE);
-     scarf(10,-101,.81,true);helm(0,-130,-.07+.04*s);
+     scarf(10,-101,.81);helm(0,-130,-.07+.04*s);
      box(-21,-107,46,13,'#d53a37',INK,2.8);
    }else{
      trace([-24,-97,16,-103,35,-56,-15,-53],INK,3,'#3e4051');
@@ -260,7 +261,7 @@ function nox(x,y,k,walking=false,moving=false){
      trace([-5,-61,-25,-45,-13,-41,19,-56],INK,2.7,'#646374');
      trace([19,-92,35,-67,6,-53],INK,7);
      oval(6,-54,7,5,INK,2.3,PAGE);
-     scarf(-6,-107,1,false);
+     scarf(-6,-107,1);
      helm(-16,-132,-.19+.016*sin(frame*.98));
      trace([-34,-109,8,-113,18,-103,-9,-95,-32,-98],INK,2.6,'#cf3934');
      trace([-16,-95,-58,-82,-45,-111],INK,7);
@@ -268,19 +269,47 @@ function nox(x,y,k,walking=false,moving=false){
    }
  });
 }
+// Draw the cloth from the collar first, behind both legs. Only the hem trails.
+function heroCape(speed,lean){
+ const wave=sin(walk*2-.8)*speed;
+ const drag=slash<0||reduced?0:sin(PI*clamp((slash-.06)/.45));
+ const x=-47-9*speed-lean-5*drag;
+ const y=-23-7*speed-5*drag+wave*2;
+ trace([-16,-73,-27,-62,x+10,y-21,x+6,y-9,x,y,x+13,y-3,x+23,y+1,-19,y-6,-8,-46,3,-72],INK,2.7,'#6888bd');
+ trace([-18,-58,-24,-44,x+20,y-10],BLUE,1.6);
+ hatch(x+11,y-15,14,9,BLUE,4,1.3);
+}
+// Body-local hips follow the breastplate. Subtract the torso shift at the
+// ankles so a sword thrust bends the knees without sliding the feet.
+function heroLeg(front,speed,lean,bob){
+ const sign=front?1:-1;
+ const phase=(walk/PI)%2;
+ const passing=(phase>=1)===front,t=phase%1;
+ const travel=passing?2*ease(t)-1:1-2*t;
+ // Keep the passing foot clear while blending to or from the resting stance.
+ const clearance=4*speed*(1-speed)*clamp(.45-sign*travel);
+ const lift=passing?max(sin(PI*t)*speed,clearance):0;
+ const hip=sign*mix(8,1.5,speed);
+ const ax=mix(sign*18,sign*1.5+17*travel,speed)-lean-7*lift;
+ const ay=-3-bob-12*lift;
+ const kneeX=(hip+ax)*.5+mix(front?2:-1,1.5,speed)+12*lift+lean*(front ? .55 : .15);
+ const kneeY=(-43+ay)*.5-lift;
+ const toeX=ax+(front?11:9);
+ trace([hip,-45,kneeX,kneeY,ax,ay,toeX,ay+lift*3],front?INK:'#42455d',5);
+}
 function hero(x,y,k){
  place(x,y,k,0,()=>{
-   const stride=reduced?0:sin(walk)*P.move;
+   const speed=state==='home'&&!reduced?P.move:0;
    const hit=slash<0?0:sin(PI*clamp(slash/.42));
    const swing=slash<0?0:ease((slash-.025)/.18)*(1-ease((slash-.22)/.32));
    const side=sin(P.yaw)<-.25?-1:1;
+   const lean=hit*12,bob=-2.5*speed*sin(walk)**2;
    scribble(0,0,38,5,'#37365499');
    c.scale(side,1);
-   trace([-10,-41,-17-stride*13,-23,-17-stride*18,-3,-26-stride*18,-2],INK,5);
-   trace([9,-45,13+stride*14,-28,18+stride*18,-3,30+stride*18,-3],INK,5);
-   c.translate(hit*12,-abs(stride)*3);
-   trace([-16,-79,-40,-27,-35,-30,-45,-19,-23,-22,-11,-18,10,-42,12,-77],INK,2.7,'#6888bd');
-   hatch(-35,-39,23,12,BLUE,4,1.5);
+   c.translate(lean,bob);
+   heroCape(speed,lean);
+   heroLeg(false,speed,lean,bob);
+   heroLeg(true,speed,lean,bob);
    trace([-13,-80,14,-76,12,-38,-4,-36,-14,-45],INK,3,LIGHT);
    dash(-11,-65,-29,-53,INK,5);oval(-29,-53,6,6,INK,2,PAGE);
    const handX=26+hit*7,handY=-48-hit*11;
@@ -412,35 +441,44 @@ function drawKnife(p){
    return;
  }
  const look=battle.currentLook(p);
- if(look){
-   const live=p.time>=look.at,k=battle.gazeCharge(p,look);
-   const u=live?look.x:battle.player.x+(1-k)*63,v=live?look.y:battle.player.y;
-   const radius=live?19:29;
-   trace([363,166,u+radius,v,u-radius,v],live?RED:INK,1,'#ffcb4d52');
-   oval(u,v,radius,radius,live?RED:INK,1.4,'#f8b63638');
-   box(356,151,15,21,YELLOW,INK,1.6);
-   trace([353,151,363,142,373,151],INK,1.6,PAGE);
-   if(live)box(x,y,w,h,'#d8363215',RED,2.6);
+ if(!look)return;
+ const active=p.time>=look.cut;
+ let u=battle.player.x,v=battle.player.y,dx=0,dy=0;
+ for(const lane of look.lanes){
+   if(lane.horizontal){v=y+lane.center;dy=lane.to-lane.center}
+   else{u=x+lane.center;dx=lane.to-lane.center}
  }
- const cut=p.looks.find(m=>p.time>=m.cut&&p.time<m.cut+battle.cutDuration);
- if(!cut)return;
- for(const mark of p.looks){
-   if(mark.cut>cut.cut)continue;
-   const flat=mark.horizontal,length=flat?w:h,span=flat?h:w;
+ const r=look.lanes.length?p.halfGap-3:14;
+ trace([363,166,u+r,v,u-r,v],INK,1,'#ffcb4d52');
+ box(356,151,15,21,YELLOW,INK,1.6);
+ trace([353,151,363,142,373,151],INK,1.6,PAGE);
+ if(!look.lanes.length)return;
+ if(active)for(const lane of look.lanes){
+   const flat=lane.horizontal,length=flat?w:h,span=flat?h:w;
    c.save();c.translate(x,y);if(!flat)c.transform(0,1,1,0,0,0);
-   for(const [a,b] of [[0,mark.target-p.halfGap],[mark.target+p.halfGap,span]]){
-     const n=Math.ceil((b-a)/14);
+   for(const [a,b] of [[0,lane.center-p.halfGap],[lane.center+p.halfGap,span]]){
+     const n=Math.ceil((b-a)/14),step=(b-a)/n,edge=step*.46;
      for(let i=0;i<n;i++){
-       const v=a+(b-a)*(i+.5)/n,mid=length*(.5+.1*sin(v));
+       const offset=a+step*(i+.5),mid=length*(.5+.1*sin(i*1.7));
        for(const start of [0,length]){
          const end=mid+(start?13:-13);
-         trace([start,v-6,end,v-6,mid,v,end,v+6,start,v+6],INK,1.4,LIGHT);
-         dash(start,v,end,v,BLUE,.9);
+         trace([start,offset-edge,end,offset-edge,mid,offset,end,offset+edge,start,offset+edge],INK,1.4,LIGHT);
+         dash(start,offset,end,offset,BLUE,.9);
        }
-       dash(mid-6,v-6,mid+5,v+7,RED,1.4);
+       dash(mid-6,offset-edge,mid+5,offset+edge,RED,1.4);
      }
    }
    c.restore();
+ }
+ // The ink trail shows the remaining sweep before and during the cut.
+ oval(u,v,r,r,'#ac7612',1.7,'#f8cb545e');
+ const d=Math.hypot(dx,dy);
+ if(d>r+4){
+   for(let t=r;t<d-4;t+=7){
+     const a=t/d,b=min(t+3,d-4)/d;
+     dash(u+dx*a,v+dy*a,u+dx*b,v+dy*b,TEAL,2.4);
+   }
+   oval(u+dx,v+dy,3.5,3.5,TEAL,1.6,YELLOW);
  }
 }
 function chain(x,y,a,len,k,returning,late,bump){
@@ -514,8 +552,8 @@ function field(){
  hero(hx,hy,room*1.21);
  if(!compact){
    place(x,y,room,0,()=>{
-     arrow(165,-174,84,-119,RED);
-     note('녹스',166,-193,32,RED,'center',.12);
+     arrow(150,-168,88,-144,RED);
+     note('녹스',148,-183,30,RED,'center',.12);
    });
    place(hx,hy,room,0,()=>{
      arrow(-108,-89,-54,-72,BLUE);
@@ -525,13 +563,15 @@ function field(){
 }
 function fightScene(){
  const cx=W*.5,short=W<H*.98;
- const u=min(W/660,H/600),v=min(W/510,H/465);
+ const u=min(W/660,H/630),v=min(W/535,H/595);
  const bossK=mix(u,v*.68,board),bossY=H*(short?.39:.49);
  const q=clamp(1-focus*1.45),b=H*(short?.34:.295);
  const ty=mix(bossY,b,board);
  c.globalAlpha=q;
  if(q>0){
+   c.globalAlpha=q*(.72-.28*board);
    castle(cx,ty,bossK,false);
+   c.globalAlpha=q;
    dais(cx,ty,bossK);nox(cx,ty,bossK);
  }
  c.globalAlpha=1;
@@ -540,7 +580,7 @@ function fightScene(){
    drawArena();
    return;
  }
- const k=min(W/650,H/570),x=cx-143*k,y=H*.68;
+ const k=min(W/650,H/590),x=cx-208*k,y=H*(short?.59:.645);
  hero(x,y,k);
  if(slash>=0){
    const t=clamp(slash/.23),r=sin(t*PI)*31*k;
@@ -576,7 +616,11 @@ function drawArena(){
    for(let i=1;i<7;i++)dash(u+2,v0+h*i/7,u+w-2,v0+h*i/7,'#709fbb3c',.55);
    battle.drawFloor();
    c.drawImage(battle.surface,0,0,640,390);
-   if(st)drawStars(st);
+   if(st){
+     c.save();c.beginPath();
+     c.rect(u-150,v0-190,w+300,h+198);c.clip();
+     drawStars(st);c.restore();
+   }
    if(l)drawBolts(l);
    if(k)drawKnife(k);
    if(e||v){
@@ -640,8 +684,9 @@ const demoMoves=[
  ],
  // 4. 파수꾼의 눈
  [
-   [104,151,0],[133,0,0],[212,0,-139],[235,0,0],[316,-151,0],[345,0,0],
-   [443,0,167],[466,0,0]
+   [82,-148,0],[116,-113,0],[142,0,0],[183,0,-131],[211,0,108],[237,0,0],
+   [276,145,0],[311,111,0],[337,0,0],[380,0,-144],[408,0,108],[434,0,0],
+   [475,-156,0],[510,-115,0],[536,0,0]
  ],
  // 5. 사슬과 4방향 3세트
  [
@@ -723,9 +768,9 @@ function resetCourt(n,preview=false){
  P.pos.copy(ground(320,310));
  P.hp=playerMemory=100;B.hp=bossMemory=380;
 
- P.hit=B.hit=P.move=0;P.yaw=PI;
+ P.hit=B.hit=P.move=B.move=0;P.yaw=PI;
  slash=-1;combo=heal=board=focus=0;
- seated=1;hurt=flash=quake=walk=stepBeat=0;previousImpact=null;
+ seated=1;hurt=quake=walk=stepBeat=0;previousImpact=null;
  impactTime=-1;stickMove.set(0,0,0);
 }
 function returnHome(){
@@ -784,7 +829,7 @@ function step(dt){
 }
 function stepBattle(dt){
  time+=dt;age+=dt;
- quake=max(0,quake-dt*5.4);flash=max(0,flash-dt*4.3);
+ quake=max(0,quake-dt*5.4);
  hurt=max(0,hurt-dt*3);heal=max(0,heal-dt);
  for(const f of [P,B])f.hit=max(0,f.hit-dt);
 
@@ -834,7 +879,6 @@ function stepBattle(dt){
    previousImpact=impact;impactTime=time;
    const strength=giant?1.6:l?.shakeTimer ? .54 : c?.slam?.strength===2 ? .25 : .62;
    quake=max(quake,strength);
-   if(!reduced&&(l||giant))flash=max(flash,giant?.31:l.mode==='strike'?.57:.74);
  }
  if(c?.sector?.push?.remaining)quake=max(quake,1);
  P.hp=p.hp;B.hp=battle.boss.hp;
@@ -895,7 +939,7 @@ function drawHUD(){
    const bw=touch?min(166*u,W*.43):min(238*u,W*.46);
    const h=touch?clamp(H*.114,38,49):clamp(48*u,34,H*.135);
    const base=H-(compact?17:50*u);
-   const size=compact?min(W*.098,40):min(W*.058,H*.105);
+   const size=compact?min(W*.098,40):min(W*.055,H*.105);
    place(pad,top,1,-.064,()=>{
      note('N O X',0,0,compact?20:26*u,BLUE,'left');
      star(compact?69:90*u,0,compact?8:11*u,.4,INK,YELLOW);
@@ -913,7 +957,7 @@ function drawHUD(){
    button('practice','패턴 연습',left,base-h-gap,bw,h,'P');
    button('demo','시범 전투',left,base-h,bw,h,'V');
    const guideWidth=(touch?99:158)*u;
-   button('help',touch?'조작법':'단축키',W-pad-guideWidth,top-18*u,guideWidth,max(40,42*u),'Tab');
+   button('help',touch?'조작법':'단축키',W-pad*(touch?1:.53)-guideWidth,top-18*u,guideWidth,max(40,42*u),'Tab');
    if(touch)joystick();
    else if(W>560){
      const width=min(259*u,W*.267),hints=[['WASD / 방향키','이동'],['1 ~ 7','패턴 연습'],['Shift + 1 ~ 7','2페이즈'],['H','홈으로']];
@@ -963,7 +1007,7 @@ function drawHUD(){
        label(key,a+col-10,b,min(19*u,gap*.66),BLUE,'right');
      });
 
-     button('quality',quality>.7?'고화질':'성능 우선',x+16,y+h-51,w-32,40,'G');
+     button('quality',quality>.7?'또렷한 선':'성능 우선',x+16,y+h-51,w-32,40,'G');
    }
  }
  if(state==='home'){
@@ -979,7 +1023,10 @@ function drawHUD(){
  const framing=board>.6&&!focus&&W>H*1.19;
  const bw=framing?min(W*.255,320*s):min(W*.62,530*s),by=small?35:53*s;
  if(framing){c.save();c.translate(W*.20-cx,0)}
- txt(phase2?'녹스   ·   개기 월식':'월식의 기사   녹스',cx,by-19*s,19,INK,'center',true);
+ if(board>.6&&battle.active.starPattern&&W>H){
+   rect(cx-bw*.5-20*s,by-34*s,bw+40*s,75*s,'#faf6e8df');
+ }
+ txt(phase2?'녹스   ·   개기 월식':'월식의 기사   녹스',cx,by-19*s,19,INK);
  bar(cx-bw/2,by,bw,7*s,B.hp/380,phase2?'#dc4833':'#a52c26',bossMemory/380);
  for(let d of [-1,1]){diamond(cx+d*(bw/2+9*s),by+3*s,9*s,BLUE,true);line(cx+d*(bw/2+16*s),by+3*s,cx+d*(bw/2+42*s),by+3*s,'#8b7b7477')}
 
@@ -999,9 +1046,7 @@ function drawHUD(){
      for(let i=0;i<5;i++)diamond(cx+22*s*(i-2),marksY,12*s,i<sector.marks?'#c92a2b':INK,i>=sector.marks);
    }
    const hint=battle.hint.textContent;
-   const warning=hint==='정지!';
-   if(warning)txt(hint,cx,H-34*s,25,'#c6332d','center',true);
-   else if(touch&&W<520){
+   if(touch&&W<520){
      const size=clamp(W/24,13,17),lines=[];
      c.font=font(size);
      let line='';
@@ -1017,7 +1062,7 @@ function drawHUD(){
  }else if(phase==='menu'||phase==='reward'){
    const reward=phase==='reward';
    const line1=practice?'연습 완료   ·   '+battle.pattern.name:reward?'2페이즈   ·   회복약 3개 획득':'반격의 기회';
-   txt(line1,cx,H*.68,27,BLUE,'center',true);
+   txt(line1,cx,H*.68,27,BLUE);
    txt(reward?'눌러서 계속':practice?'눌러서 같은 패턴 다시 연습':(touch?'탭':'J 또는 클릭')+'으로 시작한 뒤 색칠한 칸에서 세 번 공격',cx,H*.76,16);
    if(!reward&&!practice){
      txt((touch?'회복약 사용':'Q   회복약 사용')+'   +12',W-left,H-42*s,16,p.items&&p.hp<100?BLUE:FAINT,'right');
@@ -1037,13 +1082,13 @@ function drawHUD(){
  }else{
  const won=state==='won';
  c.globalAlpha=ease((age-.38)/.62);
- rect(0,0,W,H,'#fff9e4d9');txt(won?'월식이 끝났다':'빛이 꺼졌다',cx,H*.435,45,won?BLUE:INK,'center',true);
+ rect(0,0,W,H,'#fff9e4d9');txt(won?'월식이 끝났다':'빛이 꺼졌다',cx,H*.435,45,won?BLUE:INK);
  txt(won?'N O X     ·     V A N Q U I S H E D':'남은 녹스 체력   '+B.hp+' / 380',cx,H*.54,17,INK);
  txt('눌러서 다시 도전',cx,H*.7,16,FAINT);c.globalAlpha=1
  }
 
  if(paused){
- rect(0,0,W,H,'#fff9e4eb');txt('일시 정지',cx,H*.4,34,INK,'center',true);
+ rect(0,0,W,H,'#fff9e4eb');txt('일시 정지',cx,H*.4,34,INK);
  txt('화면을 누르면 계속합니다',cx,H*.54,17,FAINT);
  txt(touch?'홈을 누르면 현재 전투가 종료됩니다':'H  전투 종료 후 홈으로     R  재도전',cx,H*.64,15,BLUE)
  }
