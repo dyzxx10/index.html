@@ -1,0 +1,32 @@
+NOX / Original 3D battle. Model and materials from the Patch toolbox.
+
+Animated knight in plate armour with 7 clips by Patch, made with anymove (mesh and motion generated with AI), CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). https://github.com/patch-gg/anymove
+
+"Cobblestone Floor 09" by Charlotte Baglioni (Poly Haven, https://polyhaven.com/a/cobblestone_floor_09), licensed CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Changed by Patch: 1K JPEG maps selected, credit added to each file.
+
+"Old Stone Wall 02" by Charlotte Baglioni (Poly Haven, https://polyhaven.com/a/old_stone_wall_02), licensed CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Changed by Patch: 1K JPEG maps selected, credit added to each file.
+
+"Kloofendal Overcast (Pure Sky)" by Greg Zaal (Poly Haven, https://polyhaven.com/a/kloofendal_overcast_puresky), licensed CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Changed by Patch: 1K HDR selected, tonemapped JPEG background added, credit added to each file.
+
+Three.js r169 and addons (GLTFLoader, SkeletonUtils, BufferGeometryUtils)
+The MIT License
+
+Copyright © 2010-2024 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

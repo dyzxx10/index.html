@@ -358,6 +358,13 @@
     <path fill="#a4f5ff" d="M15 2h5V3H19V4H18V5H17V6H16V7H15V8H14V9H13v1h6v1H18v1H16v1H15v1H14v1H13v1H12v1H11v1H9v1H8v1H7v1H6v1H5V21H6V19H7V18H8V16H9V14h1V13h1V12H8v1H5V12H6V11H7V10H8V9H9V8h1V7h1V6h1V5h1V4h1V3h1Z"/>
     <path fill="#eaffff" d="M14 2h1V3H14V4H13V5H12V6H11V7H10V8H9V9H8v1H7v1H6v1H5v1H4V12H5V11H6V10H7V9H8V8H9V7h1V6h1V5h1V4h1V3h1ZM8 12h3v1H8Z"/>
   </symbol>
+  <symbol id="icon-blades" viewBox="0 0 24 24">
+    <path fill="#b3c9d3" d="M2 4h14l6 3-6 3H2zM22 14H8l-6 3 6 3h14z"/>
+    <path fill="#526270" d="M2 7h18l-5 2H2zm20 10H4l5 2h13z"/>
+  </symbol>
+  <symbol id="icon-watch" viewBox="0 0 24 24">
+    <path fill="#c5d3d5" d="M3 10Q3 2 12 2t9 8l-9 2zm1 3 6 2v6l-5-3zm16 0-6 2v6l5-3z"/>
+  </symbol>
   <symbol id="icon-chain" viewBox="0 0 24 24" shape-rendering="crispEdges">
     <path fill="#100d27" d="M14 1h7V2h1V3h1V8H22V9H21v1H20v1H19v1H18v5H17v1H16v1H15v1H14v1H13v1H12v1H4V22h8V21h1V20h1V19h1V18h1V17h1V13H14v3H13v1H12v1H11v1H10v1H6V19h4V18h1V17h1V16h1V15H12v1H10v1H8V16h2V15h2V14h1V13h1V12h2V11h3V10h1V9h1V8h1V3H21V2H14V3H13V4H12V5H11V6H10V7H9v5h1v1H9v1H8v2H6v3H5V16H6V15H7V14H8V13H9V12H5v1H4v1H3v1H2v5H3v1H4v1H3V21H2V20H1V15H2V14H3V13H4V12H5V11H8V7H9V6h1V5h1V4h1V3h1V2h1ZM16 4h3V7H18V8H17V9H14v1H13v1H12v1H11V11h1V8h1V9h1V8h3V7h1V5H16V6H15V7H14V8H13V7h1V6h1V5h1Z"/>
     <path fill="#8974bf" d="M21 4h1V8H21V9H20v1H19v1H16v1H15V11h1V10h2V9h1V8h2ZM14 5h1V6H14V7H13V8H12v3H11V8h1V7h1V6h1ZM13 12h1v1H13v1H12v1H11V14h1V13h1ZM15 13h2v4H16v1H15v1H14v1H13v1H12v1H6V21h5V20h1V19h1V18h1V17h1ZM6 14H7v1H6v1H5v3H6v1H5V19H4V16H5V15H6Z"/>
@@ -495,7 +502,17 @@
   const LIGHTNING_CROSS_INTERVAL = .36;
   const LIGHTNING_SWEEP_STEPS = 8;
   let previousSweepRoute = null;
-  const PATTERNS_PER_PHASE = 5;
+  const patterns = [
+    { id: "star", name: "별" },
+    { id: "bolt", name: "낙뢰" },
+    { id: "blades", name: "칼날 사이" },
+    { id: "watch", name: "파수꾼의 눈" },
+    { id: "chain", name: "사슬" },
+    { id: "echo", name: "되울림" },
+    { id: "vortex", name: "쌍극 회오리" }
+  ];
+  const PATTERNS_PER_PHASE = patterns.length;
+  function currentPattern() { return patterns[(turnCount - 1) % PATTERNS_PER_PHASE]; }
   const PHASE_TWO_POTIONS = 3;
   const LIGHTNING_SHAKE_DURATION = .12;
   const GIANT_STAR_SHAKE_DURATION = .30;
@@ -533,7 +550,7 @@
   let phaseElapsed = 0, outcome = "";
   let transitionTimer = 0, transitionAction = null, attackFx = null;
   let dodgeIntroTimer = 0, lightning = null, starPattern = null, chainPattern = null;
-  let echoPattern = null, vortexPattern = null;
+  let echoPattern = null, vortexPattern = null, knightPattern = null;
   const mainActions = [
     { label: "전투", run: startFight },
     { label: "행동", run: showActs },
@@ -547,8 +564,6 @@
     { label: "← 돌아가기", run: () => { commandMode = "main"; menuIndex = 1; renderCommands(); } }
   ];
 
-  const patternNames = ["별", "낙뢰", "사슬", "되울림", "쌍극 회오리"];
-  const patternIcons = ["star", "bolt", "chain", "echo", "vortex"];
   function makeIcon(key) {
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const use = document.createElementNS(icon.namespaceURI, "use");
@@ -589,10 +604,10 @@
     hint.textContent = `연습 ${result} · 남은 HP ${remaining} · 기존 전투로 돌아왔습니다.`;
   }
   practiceStop.onclick = () => stopPractice("종료");
-  patternNames.forEach((name, index) => {
+  patterns.forEach(({id, name}, index) => {
     const label = document.createElement("span");
     label.className = "practice-name";
-    label.append(makeIcon(patternIcons[index]), name);
+    label.append(makeIcon(id), name);
     practiceGrid.append(label);
     for (const stage of [1, 2]) {
       const button = document.createElement("button");
@@ -654,7 +669,7 @@
     dialog.dataset.title = next === "phaseReward" ? "월식 · 2페이즈" : next === "end" ? outcome : "";
     phaseLabel.textContent = next === "phaseReward" ? "2페이즈 진입"
       : next === "execution" ? "사슬의 낙인"
-      : dodgeActive ? patternNames[(turnCount - 1) % PATTERNS_PER_PHASE]
+      : dodgeActive ? currentPattern().name
       : next === "end" ? outcome : next === "fight" ? "공격 타이밍"
       : next === "impact" ? "공격 결과" : next === "transition" ? "턴 전환" : "탐험가의 턴";
     dialog.hidden = dodgeActive || next === "fight" || next === "impact" || next === "transition";
@@ -832,6 +847,7 @@
   function clearEnemyPatterns() {
     execution.hidden = true;
     lightning = null;
+    knightPattern = null;
     starPattern = null;
     chainPattern = null;
     echoPattern = null;
@@ -845,14 +861,16 @@
     dodgeIntroTimer = .9;
     hint.textContent = turnCount === PATTERNS_PER_PHASE + 1
       ? "2페이즈 · 강화된 별 공격이 시작됩니다."
+      : currentPattern().id === "blades" ? "마주 오는 칼날을 피해 움직이는 틈을 따라가세요."
+      : currentPattern().id === "watch" ? "붉은 시선이 닿으면 멈추고, 사라지면 빗금을 피하세요."
       : "녹스가 공격을 준비합니다. 마름모를 움직여 피하세요.";
     setPhase("dodgeIntro");
   }
   function startEnemyAttack() {
     setPhase("dodge");
-    const patternIndex = (turnCount - 1) % PATTERNS_PER_PHASE;
+    const { id } = currentPattern();
     const enhanced = turnCount > PATTERNS_PER_PHASE;
-    if (patternIndex === 0) {
+    if (id === "star") {
       starPattern = {
         enhanced,
         giantPattern: enhanced
@@ -876,7 +894,11 @@
       hint.textContent = enhanced ? "별 파편이 폭발 지점을 중심으로 돌며 퍼집니다." : "떨어지는 별과 파편을 피하세요.";
       return;
     }
-    if (patternIndex === 2) {
+    if (id === "blades" || id === "watch") {
+      startKnightPattern(id, enhanced);
+      return;
+    }
+    if (id === "chain") {
       chainPattern = {
         enhanced,
         chains: [],
@@ -892,16 +914,16 @@
         : "위와 옆의 점선을 보고 피하세요. 사슬이 점점 빨라집니다.";
       return;
     }
-    if (patternIndex === 3) {
+    if (id === "echo") {
       echoPattern = createEchoPattern(enhanced);
       hint.textContent = enhanced ? "첫 반사에서 꺾입니다. 벽의 분홍 점선을 보세요."
         : "되울림  ·  벽에 튕겨 돌아오는 파편 사이를 빠져나가세요.";
       return;
     }
-    if (patternIndex === 4) {
+    if (id === "vortex") {
       vortexPattern = createVortexPattern(enhanced);
-        hint.textContent = enhanced ? "회오리가 중앙을 지나며 파편을 날립니다. 점선을 피하세요."
-          : "핵이 들어오면 중앙에서 위쪽 회오리는 아래로, 아래쪽 회오리는 위로 피하세요.";
+      hint.textContent = enhanced ? "회오리가 중앙을 지나며 파편을 날립니다. 점선을 피하세요."
+        : "핵이 들어오면 중앙에서 위쪽 회오리는 아래로, 아래쪽 회오리는 위로 피하세요.";
       return;
     }
     lightning = { enhanced, mode: "warning", group: 0, strikeIndex: 0, timer: 0, shakeTimer: 0, finaleLanes: [] };
@@ -1673,10 +1695,10 @@
     const maxLength = rayLengthToArena(x, y, angle);
     return { x, y, angle, maxLength };
   }
-  function launchChain({ x: targetX, y: targetY, tiltDegrees, side }, ageBeforeFrame) {
+  function launchChain({ x: targetX, y: targetY, tiltDegrees, side, late }, ageBeforeFrame) {
     const { x, y, angle, maxLength } = chainGeometry(targetX, targetY, tiltDegrees, side);
     chainPattern.chains.push({
-      x, y, angle,
+      x, y, angle, late,
       maxLength,
       round: chainPattern.repeatIndex,
       finalShot: chainPattern.launchIndex === chainPattern.warnings.length - 1,
@@ -1908,7 +1930,9 @@
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.strokeStyle = warning.late ? "#e9c9ff" : "#ffe0ad";
-      ctx.translate(-5 * tension, 0);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fillRect(0, -7, 3, 14);
+      ctx.translate(-3 * tension, 0);
       ctx.beginPath();
       ctx.moveTo(6, -5);
       ctx.lineTo(12, 0);
@@ -1936,17 +1960,20 @@
         ctx.stroke();
         ctx.restore();
       }
-      drawChainLinks(length, !reducedMotion.matches);
+      drawChainLinks(length, !reducedMotion.matches, chain.late);
       ctx.restore();
     }
   }
-  function drawChainLinks(length, moving = false) {
+  function drawChainLinks(length, moving = false, late = false) {
+    if (length <= 0) return;
     ctx.lineJoin = "round";
     const steel = ctx.createLinearGradient(0, -8, 0, 8);
     steel.addColorStop(0, "#f2fff9");
-    steel.addColorStop(.36, "#a4c2c1");
-    steel.addColorStop(.62, "#728e96");
-    steel.addColorStop(1, "#455760");
+    steel.addColorStop(.26, late ? "#d3a1ff" : "#a4c2c1");
+    steel.addColorStop(.45, late ? "#614a85" : "#445766");
+    steel.addColorStop(.54, late ? "#eedaff" : "#edfff9");
+    steel.addColorStop(.78, late ? "#9c73ce" : "#819498");
+    steel.addColorStop(1, late ? "#44365f" : "#354957");
 
     ctx.save();
     ctx.beginPath();
@@ -1968,28 +1995,26 @@
       ctx.lineWidth = 6;
       ctx.stroke();
       ctx.strokeStyle = steel;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.stroke();
+      if (halfWidth === 6) {
+        ctx.fillStyle = late ? "#eedaff" : "#eafffa";
+        ctx.fillRect(center - 6, -7.4, 9, 1.4);
+        ctx.fillRect(center + 2, 4.7, 5, 1.3);
+      }
     }
     ctx.restore();
 
     ctx.translate(length, 0);
-    ctx.fillStyle = steel;
-    ctx.strokeStyle = "#111b23";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-13, -5);
-    ctx.lineTo(-6, -9);
-    ctx.lineTo(0, -5);
-    ctx.lineTo(0, 5);
-    ctx.lineTo(-6, 9);
-    ctx.lineTo(-13, 5);
-    ctx.closePath();
-    ctx.fill();
+    // The point terminates at the same tip used for collision.
+    ctx.scale(Math.min(1, length / 23), 1);
+    drawPixelShape(ctx, steel, [-23,-4, -14,-5, -17,-9, -8,-7, 0,0, -8,7, -17,9, -14,5, -23,4]);
+    ctx.strokeStyle = "#101824";
+    ctx.lineWidth = 1.7;
     ctx.stroke();
-    ctx.shadowColor = "#a0efe1";
-    ctx.shadowBlur = 6;
-    drawPixelShape(ctx, "#c8fff1", [-11, 0, -6, -4, -2, 0, -6, 4]);
+    drawPixelShape(ctx, late ? "#f6e7ff" : "#eafffa", [-15,-8, -8,-6, 0,0, -11,-3]);
+    drawPixelShape(ctx, "#192336", [-20,0, -13,-5, -5,0, -13,5]);
+    drawPixelShape(ctx, late ? "#d3a1ff" : "#a0efe1", [-18,0, -13,-3, -8,0, -13,3]);
   }
   function createEchoPattern(enhanced) {
     const sides = ["left", "left", "left", "left", "right", "right", "right", "right", "top", "top", "bottom", "bottom"];
@@ -2301,6 +2326,177 @@
     }
     ctx.restore();
   }
+  // A round has one clock for movement, telegraphs, collisions and impact cues.
+  const shortThrust = { start: .89, stop: 1.07 };
+  const longThrust = { start: 1.64, stop: 1.82 };
+  const slide = { start: 1.92, stop: 2.68 };
+  const opening = { start: 2.68, stop: 2.88 };
+  const returnThrust = { start: 3.29, stop: 3.43 };
+  const rewind = { start: 3.46, stop: 4.20 };
+  const bladeHeight = 86, cutDuration = .18;
+  function intervalProgress(time, start, end) {
+    return Math.min(1, Math.max(0, (time - start) / (end - start)));
+  }
+  // Choose either direction if it fits. Near a wall, turn inward without shortening the dodge.
+  function offsetTarget(origin, size, margin, distance) {
+    const left = origin - distance >= margin;
+    const right = origin + distance <= size - margin;
+    const sign = left && (!right || Math.random() < .5) ? -1 : 1;
+    return Math.round(origin + sign * distance);
+  }
+  function startKnightPattern(id, enhanced) {
+    const blades = id === "blades";
+    knightPattern = {
+      blades, enhanced, round: 0, start: 0, count: blades || enhanced ? 3 : 4,
+      horizontal: !blades && Math.random() < .5
+    };
+    prepareKnightRound(knightPattern, player.x, player.y);
+    updateKnightHint(knightPattern);
+  }
+  function prepareKnightRound(p, x, y) {
+    p.time = 0;
+    p.slam = null;
+    if (p.blades) {
+      p.top = y < arena.y + arena.h / 2;
+      p.halfGap = p.enhanced ? 34 : 38;
+      // Starting at the top or bottom costs more time to reach the other lane.
+      const edge = Math.min(y - arena.y, arena.y + arena.h - y);
+      const travel = 138 + Math.random() * 34 - Math.max(0, 52 - edge);
+      p.entry = offsetTarget(x - arena.x, arena.w, 60, travel);
+      p.exit = offsetTarget(p.entry, arena.w, 60, 86 + Math.random() * 14);
+      p.short = { left: 0, right: 0 };
+      p.long = { left: 0, right: 0 };
+      p.duration = p.enhanced ? 4.55 : 3.04;
+    } else {
+      if (p.round) p.horizontal = !p.horizontal;
+      p.halfGap = p.enhanced ? 24 : 27;
+      p.looks = [];
+      let at = Math.random() < .5 ? .50 : .66;
+      for (let i = 0; i < (p.enhanced ? 2 : 1); i++) {
+        const horizontal = i === 0 ? p.horizontal : !p.horizontal;
+        const release = at + (Math.random() < .5 ? .30 : .46);
+        const cut = release + (horizontal ? .56 : .64) - (p.enhanced ? .06 : 0);
+        p.looks.push({ at, horizontal, release, cut, slash: {} });
+        at = cut + .24;
+      }
+      p.duration = at + .12;
+    }
+  }
+  function knightImpact(p, x, y, strength, pulse) {
+    if (reducedMotion.matches) return;
+    p.slam = { age: 0, x, y, strength };
+    navigator.vibrate?.(pulse);
+  }
+  function updateBlades(p, last, x, y) {
+    const t = p.time, dir = Math.sign(p.exit - p.entry);
+    const progress = move => intervalProgress(t, move.start, move.stop);
+    const pull = 1 - intervalProgress(t, p.duration - .32, p.duration - .08);
+    // Each pair is one attack even when the opening moves or the tips meet again.
+    function extend(pair, center, gap, factor) {
+      pair.left = (center - gap) * factor * pull;
+      pair.right = (arena.w - center - gap) * factor * pull;
+    }
+    const entryCenter = p.entry + (p.exit - p.entry) * progress(slide);
+    const backCenter = p.exit + (p.entry - p.exit) * progress(rewind);
+    extend(p.short, entryCenter, p.halfGap * (1 - progress(returnThrust)), progress(shortThrust));
+    extend(p.long, backCenter, p.enhanced ? p.halfGap * progress(opening) : 0, progress(longThrust));
+    if (last < shortThrust.stop && t >= shortThrust.stop) knightImpact(p, dir, 0, 4, 23);
+    if (last < longThrust.stop && t >= longThrust.stop) knightImpact(p, -dir, .35, 7, 42);
+    if (p.enhanced && last < opening.stop && t >= opening.stop) knightImpact(p, dir, 0, 2, 13);
+    if (p.enhanced && last < returnThrust.stop && t >= returnThrust.stop) {
+      knightImpact(p, dir, -.35, 8, [35, 18, 22]);
+    }
+    const u = x - arena.x, v = p.top ? y - arena.y : arena.y + arena.h - y;
+    function contact(pair, height) {
+      if (!pair.left || pair.hitApplied) return false;
+      const dx = Math.max(0, Math.min(u - pair.left, arena.w - pair.right - u));
+      const dy = Math.max(0, height - bladeHeight);
+      return dx * dx + dy * dy <= player.r * player.r && damagePlayer(10, pair);
+    }
+    return contact(p.short, v) || contact(p.long, arena.h - v);
+  }
+  function updateWatch(p, last, x, y) {
+    const t = p.time;
+    for (const look of p.looks) {
+      if (t < look.at) break;
+      if (look.target === undefined) {
+        const extent = look.horizontal ? arena.h : arena.w;
+        const pos = look.horizontal ? y - arena.y : x - arena.x;
+        const distance = look.horizontal ? 50 + Math.random() * 14 : 66 + Math.random() * 16;
+        // At mid-height, use the roomier side and always leave steel against the wall.
+        const step = Math.min(distance, Math.max(pos, extent - pos) - p.halfGap - 6);
+        look.target = offsetTarget(pos, extent, p.halfGap + 6, step);
+        if (!reducedMotion.matches) navigator.vibrate?.(12);
+      }
+      if (t < look.release) {
+        if (t < look.at + .06) {
+          look.x = x;
+          look.y = y;
+        } else if (!look.hitApplied && Math.hypot(x - look.x, y - look.y) > 7) {
+          if (damagePlayer(8, look)) return true;
+          if (look.hitApplied) knightImpact(p, .45, 1, 4, 28);
+        }
+      }
+      if (t < look.cut || t >= look.cut + cutDuration) continue;
+      const cross = look !== p.looks[0];
+      if (last < look.cut) {
+        const axis = look.horizontal ? 1 : 0;
+        knightImpact(p, cross ? .7 : axis, cross ? .7 : 1 - axis,
+          cross ? 9 : 6, cross ? [45, 20, 25] : 36);
+      }
+      // First cut before the second gaze, then both axes share a single final hit.
+      if (!look.slash.hitApplied && p.looks.some(mark => mark.cut <= look.cut &&
+        Math.abs((mark.horizontal ? y - arena.y : x - arena.x) - mark.target) + player.r >= p.halfGap)) {
+        return damagePlayer(8, look.slash);
+      }
+    }
+    return false;
+  }
+  function updateKnightHint(p) {
+    let text;
+    if (p.blades) {
+      const lane = p.top ? "위" : "아래";
+      text = p.time < shortThrust.start ? "먼저 빗금을 피하고 틈 앞에 서세요."
+        : p.time < longThrust.start ? lane + "쪽 틈으로 들어가세요!"
+        : p.time < opening.start || !p.enhanced ? "금빛 선을 따라 틈 안에서 이동하세요."
+        : p.time < returnThrust.start ? "맞은편이 열리면 건너가세요!"
+        : "틈을 따라 되돌아가세요!";
+    } else {
+      const look = currentLook(p);
+      const next = p.looks.find(a => p.time < a.cut);
+      text = look && p.time >= look.at ? "정지!"
+        : !next ? "베기!" : next.target === undefined ? "붉은 시선이 닿으면 멈추세요."
+        : next === p.looks[0] ? "빗금이 없는 틈으로 피하세요!" : "두 틈이 겹치는 곳으로!";
+    }
+    if (hint.textContent !== text) hint.textContent = text;
+  }
+  function updateKnightPattern(dt, previousX, previousY) {
+    const p = knightPattern;
+    if (p.slam) {
+      p.slam.age += dt;
+      if (p.slam.age >= CHAIN_SLAM_DURATION) p.slam = null;
+    }
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    for (let i = 1; i <= steps; i++) {
+      const fraction = i / steps;
+      const x = previousX + (player.x - previousX) * fraction;
+      const y = previousY + (player.y - previousY) * fraction;
+      const now = phaseElapsed - dt * (1 - fraction) + 1e-9;
+      if (now >= p.start + p.duration) {
+        if (++p.round === p.count) {
+          knightPattern = null;
+          endEnemyTurn();
+          return;
+        }
+        p.start += p.duration;
+        prepareKnightRound(p, x, y);
+      }
+      const last = p.time;
+      p.time = now - p.start;
+      if (p.blades ? updateBlades(p, last, x, y) : updateWatch(p, last, x, y)) return;
+    }
+    updateKnightHint(p);
+  }
   function movePlayer(dt) {
     const speed = 190;
     const dx = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
@@ -2324,6 +2520,10 @@
     const previousX = player.x;
     const previousY = player.y;
     movePlayer(dt);
+    if (knightPattern) {
+      updateKnightPattern(dt, previousX, previousY);
+      return;
+    }
     if (vortexPattern) {
       const completed = updateVortexPattern(dt, previousX, previousY);
       if (phase === "dodge" && completed) endEnemyTurn();
@@ -2596,6 +2796,10 @@
     const g = layer.getContext("2d");
     g.scale(2,2);
     g.translate(100,0);
+    paintKnight(g, eclipse);
+    return layer;
+  }
+  function paintKnight(g, eclipse, swing = 0, lift = 0) {
     const ink = "#080f16", cloth = "#ad3336", silver = "#c5d3d5";
     const fill = (color, path) => {
       g.fillStyle = color;
@@ -2607,13 +2811,20 @@
     // Boots, cloak and a single flat blade.
     fill(ink,"M-21 165H20L24 207H11L3 179H-5L-13 207H-26Z");
     fill(ink,"M-19 105H20Q28 150 54 176L24 170L29 180Q0 176 -40 180Z");
+    g.save();
+    g.translate(-20,123);
+    g.rotate(swing);
+    g.translate(20,-123);
     fill(silver,"M-33 153L-43 146L-87 203L-72 196Z");
     fill(ink,"M-52 143L-48 138L-24 156L-28 161Z");
     fill(ink,"M-18 113Q-55 142 -38 148Q-29 151 -18 113Z");
+    g.restore();
+    g.save();
+    g.translate(0,-lift);
     drawHelmet(g, eclipse);
+    g.restore();
     fill("#77272e","M-30 106L-5 113L31 104L24 121L-22 126Z");
     fill(cloth,"M-31 106L-5 112L31 103L28 114L-6 121L-26 120Z");
-    return layer;
   }
 
   function drawBackdrop() {
@@ -2637,7 +2848,8 @@
       ctx.beginPath();
       ctx.ellipse(0,207,51,3,0,0,2*Math.PI);
       ctx.fill();
-      ctx.drawImage(knights[Number(eclipse)],-100,0,320,220);
+      if (knightPattern) drawAttackingKnight(knightPattern, eclipse);
+      else ctx.drawImage(knights[Number(eclipse)],-100,0,320,220);
       ctx.restore();
     }
     for(let i=0;i<22;i++){
@@ -2952,7 +3164,11 @@
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.clip();
-    ctx.fillStyle = color;
+    const edge = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(...walls));
+    edge.addColorStop(0, color + "77");
+    edge.addColorStop(.65, color + "b8");
+    edge.addColorStop(1, color);
+    ctx.fillStyle = edge;
     const cue = Math.max(0, Math.min(1, 1 - timer / chainPattern.sector.cueTime));
     ctx.globalAlpha = opacity * (hit ? .3 : reducedMotion.matches ? .4 : chainPattern.enhanced ? .5 : .18 + .32 * Math.sin(cue * Math.PI));
     ctx.fill();
@@ -3088,6 +3304,295 @@
     const sweep = lightning.mode === "sweepStrike";
     const width = arena.w / (sweep ? lightning.sweepLaneCount : finale ? 5 : LIGHTNING_LANES);
     for (const strike of lightning.activeStrikes) drawLightningColumn(strike, width, finale || sweep || !!lightning.reverseColumns);
+  }
+  function currentLook(p) {
+    return p.looks.find(look => p.time < look.release);
+  }
+  function gazeCharge(p, look) {
+    const start = look === p.looks[0] ? 0 : p.looks[0].release;
+    return intervalProgress(p.time, start, look.at);
+  }
+  function visorLift(p, look) {
+    if (!look || reducedMotion.matches) return 0;
+    return 6 * intervalProgress(p.time, look.at - .45, look.at);
+  }
+  function drawAttackingKnight(p, eclipse) {
+    const t = p.time;
+    const look = p.blades ? null : currentLook(p);
+    const windup = p.blades ? (t < shortThrust.start + .36 ? shortThrust.start
+      : t < longThrust.start + .36 || !p.enhanced ? longThrust.start : returnThrust.start)
+      : (p.looks.find(a => t < a.cut + .36)?.cut ?? Infinity);
+    const age = t - windup;
+    let swing = 0;
+    if (!reducedMotion.matches && age < .45) {
+      const raise = intervalProgress(age, -.56, -.07);
+      const release = intervalProgress(age, -.07, .10);
+      const settle = intervalProgress(age, .10, .42);
+      swing = (p.blades ? 1.15 : 1.52) * raise ** 2 * (1 - release) - .18 * release * (1 - settle) ** 2;
+      if (age > -.06 && age < .19) {
+        ctx.save();
+        ctx.translate(-20, 123);
+        ctx.beginPath();
+        ctx.arc(0, 0, 102, 2.25 + swing, 3.68);
+        ctx.arc(0, 0, 96, 3.68, 2.25 + swing, true);
+        ctx.fillStyle = "#dbfaff";
+        ctx.globalAlpha = .7 * (1 - intervalProgress(age, 0, .19));
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    paintKnight(ctx, eclipse, swing, visorLift(p, look));
+  }
+  function drawWatchLight(p) {
+    const look = currentLook(p);
+    if (!look) return;
+    const on = p.time >= look.at;
+    const power = gazeCharge(p, look);
+    // The helmet and the top edge of the arena use different mobile transforms.
+    const mobile = touchFirst.matches;
+    const headScale = mobile ? .87 : 1;
+    const eye = (99 - visorLift(p, look)) * headScale;
+    const top = mobile ? arena.y + 12 - arena.h * .22 : arena.y;
+    const half = arena.w / 2 * (mobile ? 1.22 : 1);
+    ctx.save();
+    ctx.translate(WIDTH / 2, eye);
+    if (on) {
+      const light = ctx.createLinearGradient(0, 0, 0, top - eye);
+      light.addColorStop(0, "#ff585561");
+      light.addColorStop(1, "#ff585518");
+      drawPixelShape(ctx, light, [-8,0, 8,0, half,top-eye, -half,top-eye]);
+    }
+    ctx.scale(headScale,headScale);
+    ctx.globalAlpha = .38 + .62 * power;
+    ctx.shadowColor = on ? "#ff4747" : "#efbd7e";
+    ctx.shadowBlur = on ? 11 : 4;
+    drawPixelShape(ctx, on ? "#ff756d" : "#f4ce9c", [-29,-6, 0,-1, 29,-6, 24,-2, 0,3, -24,-2]);
+    ctx.restore();
+  }
+  function drawCutWarning(x, y, w, h, charge, vertical = false) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.fillStyle = "#fa808021";
+    ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "#fa808047";
+    ctx.beginPath();
+    for (let i = -h; i < w; i += 18) {
+      ctx.moveTo(x+i,y+h);
+      ctx.lineTo(x+i+h,y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "#fd858580";
+    ctx.strokeRect(x,y,w,h);
+    ctx.strokeStyle = "#ffa09b";
+    ctx.setLineDash([7,5]);
+    ctx.lineDashOffset = reducedMotion.matches ? 0 : -charge * 24;
+    ctx.lineWidth = 1.5 + charge;
+    ctx.beginPath();
+    if (vertical) {
+      ctx.moveTo(x+w/2,y);
+      ctx.lineTo(x+w/2,y+h);
+    } else {
+      ctx.moveTo(x,y+h/2);
+      ctx.lineTo(x+w,y+h/2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Draw the metal and its cutting face together. The bright edge is the collision boundary.
+  function drawSteel(length, age) {
+    if (length <= 0) return;
+    const h = bladeHeight / 2;
+    ctx.save();
+    ctx.translate(length, h);
+    ctx.beginPath();
+    ctx.rect(-length,-h,length,2*h);
+    ctx.clip();
+    const steel = ctx.createLinearGradient(0,-h,0,h);
+    steel.addColorStop(0,"#405666");
+    steel.addColorStop(.5,"#101827");
+    steel.addColorStop(1,"#3a4b5d");
+    ctx.fillStyle = steel;
+    ctx.fillRect(-length,-h,length,2*h);
+    ctx.strokeStyle = "#87a0ac";
+    ctx.strokeRect(-length,-h,length,2*h);
+    drawPixelShape(ctx,"#869eac",[-length,-27,-42,-27,0,0,-42,27,-length,27]);
+    drawPixelShape(ctx,"#d1dee3",[-length,-27,-42,-27,0,0,-length,-2]);
+    drawPixelShape(ctx,"#506173",[-length,1,-28,1,-45,27,-length,27]);
+    drawPixelShape(ctx,"#b7cfd7",[-length,24,-42,24,0,0,-42,27,-length,27]);
+    ctx.fillStyle = "#f1fffa";
+    ctx.fillRect(-length,-27,Math.max(0,length-42),2);
+    ctx.fillStyle = "#26374a";
+    ctx.fillRect(-length,-1,length,2);
+    if (!reducedMotion.matches && age < .55) {
+      const k = age / .55;
+      ctx.globalAlpha = .4 * (1-k);
+      const x = -length * (1-k);
+      drawPixelShape(ctx,"#f2fffe",[x-30,-27,x,-27,x-21,27,x-50,27]);
+      ctx.globalAlpha = 1;
+    }
+    drawPixelShape(ctx,"#1a2839",[-66,0,-43,-7,-21,0,-43,7]);
+    drawPixelShape(ctx,"#a0efe1",[-54,0,-43,-3,-33,0,-43,3]);
+    ctx.fillStyle = "#dcfff6";
+    ctx.fillRect(-2,-h,2,h*2);
+    for (const y of [h-7,7-h]) drawPixelShape(ctx,"#dcfff6",[0,y,-9,y-5,-6,y,-9,y+5]);
+    ctx.restore();
+  }
+  function drawBladePair(pair, y, age) {
+    ctx.save();
+    ctx.translate(0,y);
+    drawSteel(pair.left,age);
+    ctx.translate(arena.w,0);
+    ctx.scale(-1,1);
+    drawSteel(pair.right,age);
+    ctx.restore();
+  }
+  function drawGapTrack(from, to, y) {
+    const dir = Math.sign(to - from);
+    ctx.save();
+    ctx.translate(from,y);
+    ctx.scale(dir,1);
+    const length = Math.abs(to - from);
+    ctx.fillStyle = "#241a15";
+    ctx.fillRect(-1,-2,length+2,5);
+    ctx.fillStyle = "#ffdc9c";
+    ctx.fillRect(0,-1,length,2);
+    drawPixelShape(ctx,"#ffdc9c",[length+2,0,length-8,-6,length-5,0,length-8,6]);
+    ctx.restore();
+  }
+  function drawBladeRound(p) {
+    const t = p.time, h = bladeHeight, w = arena.w, bottom = arena.h-h;
+    const gap = p.halfGap;
+    if (!p.top) { ctx.translate(0,arena.h); ctx.scale(1,-1); }
+    if (t < shortThrust.start) {
+      const edge = p.entry + gap;
+      drawCutWarning(0,0,p.entry-gap,h,t/shortThrust.start);
+      drawCutWarning(edge,0,w-edge,h,t/shortThrust.start);
+    }
+    if (t >= shortThrust.stop && t < longThrust.start) {
+      drawCutWarning(0,bottom,w,h,intervalProgress(t,shortThrust.stop,longThrust.start));
+    }
+    const returning = p.enhanced && t >= returnThrust.start;
+    drawBladePair(p.short,0,t-(returning ? returnThrust.start : shortThrust.start));
+    drawBladePair(p.long,bottom,t-longThrust.start);
+    if (t >= shortThrust.stop && t < slide.stop) {
+      drawGapTrack(p.entry,p.exit,9);
+    }
+    if (p.enhanced && t >= slide.stop - .38 && t < returnThrust.start) {
+      // Notches show exactly where the second pair will part.
+      ctx.fillStyle = "#ffdc9c";
+      for (const x of [p.exit - gap,p.exit + gap]) {
+        ctx.fillRect(x-1,bottom+17,2,h-22);
+        ctx.fillRect(x-4,bottom+17,8,3);
+      }
+      if (t >= opening.start) {
+        drawCutWarning(p.exit-gap,0,2*gap,h,intervalProgress(t,opening.start,returnThrust.start));
+      }
+    }
+    if (p.enhanced && t >= opening.start && t < rewind.stop) {
+      drawGapTrack(p.exit,p.entry,arena.h-9);
+    }
+    if (reducedMotion.matches) return;
+    const strike = returning ? returnThrust : t >= longThrust.start ? longThrust : shortThrust;
+    const age = (t-strike.stop)/.19;
+    if (age >= 0 && age < 1) {
+      const first = strike === shortThrust;
+      for (const x of first ? [p.entry-gap,p.entry+gap] : [p.exit]) {
+        ctx.save();
+        ctx.translate(x,strike === longThrust ? bottom+h/2 : h/2);
+        ctx.rotate(x > p.entry && first ? -Math.PI/2 : Math.PI/2);
+        drawSectorContact(0,0,false,p.round,age);
+        ctx.restore();
+      }
+    }
+  }
+  function drawWatchBand(length, start, height, charge, age, round) {
+    ctx.save();
+    ctx.translate(0,start);
+    if (age < 0) {
+      drawCutWarning(0,0,length,height,charge);
+    } else {
+      const k = reducedMotion.matches ? .5 : age/cutDuration;
+      ctx.fillStyle = "#90aeb685";
+      ctx.fillRect(0,0,length,height);
+      ctx.fillStyle = "#cce2e7";
+      ctx.fillRect(0,0,length,2);
+      ctx.fillRect(0,height-2,length,2);
+      ctx.translate(0,height/2);
+      const width = Math.min(height/2,4 + 17 * (1-k) ** 2);
+      drawPixelShape(ctx,"#f2fffa",[0,-2,length*.45,-width,length,-2,length,2,length*.45,width,0,2]);
+      if (height > 22) {
+        ctx.fillStyle = "#e1fffa";
+        for (let i=0;i<4;i++) {
+          const x = length * (i*.24+k*.24);
+          ctx.fillRect(x,(i%2 ? 1 : -1)*(height/2-7-i),length*.14,1.5);
+        }
+        if (!reducedMotion.matches) {
+          ctx.translate(length,0);
+          ctx.rotate(Math.PI/2);
+          drawSectorContact(0,0,false,round,age/cutDuration);
+        }
+      }
+    }
+    ctx.restore();
+  }
+  function drawWatchRound(p) {
+    const t = p.time;
+    const look = currentLook(p);
+    if (look && t >= look.at) {
+      ctx.fillStyle = "#ff494939";
+      ctx.fillRect(0,0,arena.w,arena.h);
+      ctx.strokeStyle = "#ff8383";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(0,0,arena.w,arena.h);
+    }
+    const attack = p.looks.find(a => t < a.cut + cutDuration);
+    if (attack) for (const mark of p.looks) {
+      if (mark.target === undefined) continue;
+      const age = t - attack.cut;
+      const length = mark.horizontal ? arena.w : arena.h;
+      const span = mark.horizontal ? arena.h : arena.w;
+      const start = mark.target - p.halfGap, end = mark.target + p.halfGap;
+      ctx.save();
+      if (!mark.horizontal) { ctx.translate(0,arena.h); ctx.rotate(-Math.PI/2); }
+      if (age < 0 && attack !== mark) ctx.globalAlpha = .58;
+      const charge = intervalProgress(t,attack.at,attack.cut);
+      drawWatchBand(length,0,start,charge,age,p.round);
+      drawWatchBand(length,end,span-end,charge,age,p.round);
+      ctx.fillStyle = "#ffdc9c";
+      for (const x of [0,length-8]) {
+        ctx.fillRect(x,start-1,8,2);
+        ctx.fillRect(x,end-1,8,2);
+      }
+      ctx.restore();
+    }
+    if (!look) return;
+    const live = t >= look.at;
+    const fill = live ? 1 - intervalProgress(t,look.at,look.release) : gazeCharge(p,look);
+    ctx.fillStyle = live ? "#ff9993" : "#f7d39c";
+    for (const y of [0,arena.h-3]) ctx.fillRect(arena.w*(1-fill)/2,y,arena.w*fill,3);
+    if (live) {
+      const x = player.x - arena.x;
+      const y = player.y - arena.y + (player.y < arena.y+32 ? 21 : -21);
+      ctx.fillStyle = "#261a23";
+      ctx.fillRect(x-9,y-7,18,14);
+      ctx.fillStyle = "#ffaba4";
+      ctx.fillRect(x-4,y-4,2.5,8);
+      ctx.fillRect(x+1.5,y-4,2.5,8);
+      ctx.fillRect(x-9,y+7,18*fill,2);
+    }
+  }
+  function drawKnightPattern(p) {
+    ctx.save();
+    ctx.translate(arena.x,arena.y);
+    ctx.beginPath();
+    ctx.rect(0,0,arena.w,arena.h);
+    ctx.clip();
+    if (p.blades) drawBladeRound(p);
+    else drawWatchRound(p);
+    ctx.restore();
   }
   function drawPanel(box) {
     const combat = phase === "dodge" || phase === "dodgeIntro";
@@ -3406,7 +3911,7 @@
     const giantBurst = starPattern?.burstEffects.find(effect => effect.giant && effect.age < GIANT_STAR_SHAKE_DURATION);
     const push = chainPattern?.sector?.push;
     const pushed = push?.remaining > 0;
-    const slam = chainPattern?.slam;
+    const slam = chainPattern?.slam ?? knightPattern?.slam;
     const shakeDuration = pushed ? sectorPushTime : giantBurst ? GIANT_STAR_SHAKE_DURATION : LIGHTNING_SHAKE_DURATION;
     const shakeTimer = pushed ? push.remaining : giantBurst ? shakeDuration - giantBurst.age : lightning?.shakeTimer;
     const shake = phase === "dodge" && (slam || shakeTimer > 0) && !reducedMotion.matches;
@@ -3429,6 +3934,7 @@
     }
     if (phase === "fight" || phase === "impact") drawStrikeScene();
     else drawBoss();
+    if (knightPattern && !knightPattern.blades) drawWatchLight(knightPattern);
     if (phase !== "dodge" && phase !== "dodgeIntro") {
       drawPanel(panel);
       if (phase === "fight" || phase === "impact") drawMeter();
@@ -3445,8 +3951,8 @@
     const mobile = touchFirst.matches;
     if (mobile) {
       // Stars burst outside the wall and vortices arrive from beyond it.
-      const pattern = (turnCount - 1) % PATTERNS_PER_PHASE;
-      const zoom = 1 + (pattern === 0 || pattern === 4 ? .12 : .22) * eased;
+      const { id } = currentPattern();
+      const zoom = 1 + (id === "star" || id === "vortex" ? .12 : .22) * eased;
       const bottom = arena.y + arena.h;
       ctx.save();
       ctx.translate(sectorCenter.x, bottom + 12 * eased);
@@ -3468,6 +3974,7 @@
     }
     if (sector) drawSectorChains(focus);
     else if (chainPattern) drawChainPattern();
+    if (knightPattern) drawKnightPattern(knightPattern);
     if (echoPattern) drawEchoPattern();
     if (vortexPattern) drawVortexPattern();
     if (starPattern) drawStarPattern();
