@@ -6,9 +6,10 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   const surface = document.createElement("canvas");
   surface.width = 1280;
   surface.height = 780;
-  const ctx = surface.getContext("2d");
+  // Three uploads this canvas as a texture. Keep the small warning pass on
+  // the CPU to avoid GPU readback stalls on the first gradient and mask.
+  const ctx = surface.getContext("2d", { willReadFrequently: true });
   const hint = { textContent: "" }, dialog = { textContent: "" };
-  const starHalo = buildStarHalo();
   let turnCount = 0, phaseElapsed = 0, attackFx = null;
   function setPhase(next) {
     phase = next;
@@ -30,13 +31,16 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     if (knightPattern) drawKnightPattern(knightPattern);
     if (echoPattern) drawEchoPattern();
     if (vortexPattern) drawVortexPattern();
-    if (starPattern) drawStarPattern();
 
     if (lightning?.mode === "warning" || lightning?.mode.endsWith("Warning")) drawLightningWarning();
-    if (lightning?.mode === "strike" || lightning?.mode.endsWith("Strike")) drawLightningStrike();
     ctx.restore();
   }
-  function reset(turn) {
+  // Replay can supply its own random stream without affecting visual effects
+  // or other games. Keep the sweep's repeat history within the same stream.
+  let random = Math.random;
+  function reset(turn, source = Math.random) {
+    if (random !== source) previousSweepRoute = null;
+    random = source;
     player.hp = player.maxHp;
     boss.hp = boss.maxHp;
     player.items = 2;
@@ -132,7 +136,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     player.y = arena.y + arena.h * .72;
   }
   function startFight() {
-    const randomTarget = () => (Math.random() < .5 ? .28 : .60) + Math.random() * .12;
+    const randomTarget = () => (random() < .5 ? .28 : .60) + random() * .12;
     const second = randomTarget(), third = randomTarget();
     const firstTime = .5 / BAR_SPEED;
     const secondTime = firstTime + .175 + second / BAR_SPEED;
@@ -140,7 +144,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       { time: firstTime, target: .5, power: 12 },
       { time: secondTime, target: second, power: 13 },
       { time: secondTime + .25 + third / BAR_SPEED, target: third, power: 20,
-        weakOffset: (Math.random() * 2 - 1) * .09 }
+        weakOffset: (random() * 2 - 1) * .09 }
     ];
     setPhase("fight");
   }
@@ -297,9 +301,9 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   }
   function rollLightningSweep(playerX) {
     const widths = Array(LIGHTNING_SWEEP_STEPS).fill(2);
-    const early = 1 + Math.floor(Math.random() * 3);
+    const early = 1 + Math.floor(random() * 3);
     const lateMin = Math.max(4, early + 2);
-    const late = lateMin + Math.floor(Math.random() * (widths.length - 1 - lateMin));
+    const late = lateMin + Math.floor(random() * (widths.length - 1 - lateMin));
     widths[early] = 1;
     widths[late] = 1;
 
@@ -329,7 +333,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     for (let center = 1; center < LIGHTNING_SWEEP_LANES; center++) {
       if (Math.abs(center - playerLane) <= 2) extend(center);
     }
-    previousSweepRoute = candidates[Math.floor(Math.random() * candidates.length)];
+    previousSweepRoute = candidates[Math.floor(random() * candidates.length)];
     return previousSweepRoute;
   }
   function setLightningSweepWarning(duration) {
@@ -387,28 +391,34 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
         // A turn can double back, but never keep pacing along just one axis.
         return i < 2 || dir % 2 !== legs[i-1].dir % 2 || dir % 2 !== legs[i-2].dir % 2;
       });
-      const dir = choices[Math.floor(Math.random() * choices.length)];
+      const dir = choices[Math.floor(random() * choices.length)];
       const [ax, ay] = sectorAxes[dir];
-      const length = 13 + Math.random() * (Math.min(room[dir], 31) - 13);
-      legs.push({ x, y, dir, start: total, length, steps: Math.round(length / 7) });
+      const length = 13 + random() * (Math.min(room[dir], 31) - 13);
+      legs.push({ x, y, dir, start: total, length });
       x += ax * length;
       y += ay * length;
       total += length;
     }
-    sector.walk = { legs, total, dir: legs[0].dir, stride: 0, stopped: false };
+    const duration = sector.route.length * sector.cueTime - (chainPattern.enhanced ? sectorCueGap : 0);
+    sector.walk = { legs, total, duration, progress: 0 };
   }
-  function moveSectorKnight(sector, progress) {
-    const { walk, origin } = sector;
-    const distance = Math.max(0, Math.min(1, progress)) * walk.total;
+  // The warning and the boots share this path. Ease through each waypoint
+  // without moving it or changing the time of the final attack.
+  function sectorPosition(walk, progress) {
+    const distance = progress * walk.total;
     const leg = walk.legs.find(part => distance <= part.start + part.length);
     const [ax, ay] = sectorAxes[leg.dir];
-    const along = distance - leg.start;
-    origin.x = leg.x + ax * along;
-    origin.y = leg.y + ay * along;
-    walk.dir = leg.dir;
-    walk.stepLength = leg.length / leg.steps;
-    walk.stride = along / leg.length * leg.steps;
-    walk.stopped = distance === walk.total;
+    const u = (distance - leg.start) / leg.length;
+    const ramp = .2;
+    const edge = Math.min(u, 1 - u);
+    const d = edge < ramp ? edge * edge / (2 * ramp) : edge - ramp / 2;
+    const along = leg.length * (u < .5 ? d / (1 - ramp) : 1 - d / (1 - ramp));
+    return { x: leg.x + ax * along, y: leg.y + ay * along };
+  }
+  function moveSectorKnight(sector, elapsed) {
+    const { walk, origin } = sector;
+    walk.progress = Math.max(0, Math.min(1, elapsed / walk.duration));
+    Object.assign(origin, sectorPosition(walk, walk.progress));
   }
   function sectorDepth(origin, dir, x, y) {
     // Signed distance to a 90-degree cone. Behind both rays the nearest point is Nox.
@@ -419,9 +429,9 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     return forward < -side ? -Math.hypot(px, py) : (forward - side) * Math.SQRT1_2;
   }
   function rollSectorRoute(remainingStarts) {
-    const pick = Math.floor(Math.random() * remainingStarts.length);
+    const pick = Math.floor(random() * remainingStarts.length);
     const [first] = remainingStarts.splice(pick, 1);
-    const side = (first + (Math.random() < .5 ? 1 : 3)) % 4;
+    const side = (first + (random() < .5 ? 1 : 3)) % 4;
     const opposite = (first + 2) % 4;
     if (chainPattern.enhanced) {
       const except = safe => [0, 1, 2, 3].filter(dir => dir !== safe);
@@ -497,8 +507,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       if (mode === "sectorAim") {
         // In phase two the last cue clears before its slot ends. Plant both feet then.
         const elapsed = (step + 1) * sector.cueTime - timer;
-        const duration = route.length * sector.cueTime - (chainPattern.enhanced ? sectorCueGap : 0);
-        moveSectorKnight(sector, elapsed / duration);
+        moveSectorKnight(sector, elapsed);
       }
       if (timer > 1e-9) return false;
       if (mode === "sectorAim") {
@@ -749,23 +758,23 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     let targetX;
     let targetY;
     if (giant) {
-      targetX = arena.x + margin + Math.random() * (arena.w - margin * 2);
-      targetY = arena.y + margin + Math.random() * (arena.h - margin * 2);
+      targetX = arena.x + margin + random() * (arena.w - margin * 2);
+      targetY = arena.y + margin + random() * (arena.h - margin * 2);
     } else {
       let bestTarget = null;
       let bestDistance = -1;
       for (let attempt = 0; attempt < 12; attempt++) {
-        const side = Math.floor(Math.random() * 3);
+        const side = Math.floor(random() * 3);
         let candidateX, candidateY;
         if (side === 0) {
           candidateX = arena.x - 36;
-          candidateY = arena.y + 20 + Math.random() * (arena.h - 40);
+          candidateY = arena.y + 20 + random() * (arena.h - 40);
         } else if (side === 1) {
-          candidateX = arena.x + 20 + Math.random() * (arena.w - 40);
+          candidateX = arena.x + 20 + random() * (arena.w - 40);
           candidateY = arena.y - 36;
         } else {
           candidateX = arena.x + arena.w + 36;
-          candidateY = arena.y + 20 + Math.random() * (arena.h - 40);
+          candidateY = arena.y + 20 + random() * (arena.h - 40);
         }
         const avoid = starPattern.avoidNextNormalBurst;
         const distance = avoid
@@ -790,8 +799,8 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       vy,
       targetY,
       size: giant ? 114 : 42,
-      rotation: Math.random() * Math.PI * 2,
-      spin: (Math.random() < .5 ? -1 : 1) * (giant ? 2.4 : 3.8),
+      rotation: random() * Math.PI * 2,
+      spin: (random() < .5 ? -1 : 1) * (giant ? 2.4 : 3.8),
       giant,
       hitApplied: false,
       dead: false
@@ -816,7 +825,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
         spiral: spiral ? { x, y, angle, speed } : null,
         size: giant ? 7.875 : 11.25,
         rotation: 0,
-        spin: (Math.random() - .5) * 10,
+        spin: (random() - .5) * 10,
         age: 0,
         alpha: 1,
         hitApplied: false,
@@ -835,7 +844,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   function burstStar(star) {
     star.dead = true;
     const count = star.giant ? 54 : 7;
-    const rotationOffset = Math.random() * Math.PI * 2 / count;
+    const rotationOffset = random() * Math.PI * 2 / count;
     spawnStarFragments(star.x, star.y, star.giant, 0, rotationOffset);
     starPattern.burstEffects.push({
       x: star.x,
@@ -1075,10 +1084,10 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       const entrySide = chainPattern.repeatIndex % 2 === 0 ? 1 : -1;
       if (chainPattern.enhanced && chainPattern.warnings.length === 0 && samples > 0) {
         chainPattern.purpleAim = {
-          side: Math.random() < .5 ? -1 : 1,
-          horizontalSlot: Math.floor(Math.random() * 3),
-          xOffset: (Math.random() < .5 ? -1 : 1) * (32 + 20 * Math.random()),
-          yOffset: (Math.random() < .5 ? -1 : 1) * (24 + 14 * Math.random())
+          side: random() < .5 ? -1 : 1,
+          horizontalSlot: Math.floor(random() * 3),
+          xOffset: (random() < .5 ? -1 : 1) * (32 + 20 * random()),
+          yOffset: (random() < .5 ? -1 : 1) * (24 + 14 * random())
         };
       }
       while (chainPattern.warnings.length < samples) {
@@ -1098,7 +1107,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
           sampledX: x,
           sampledY: y,
           fireAt: CHAIN_FIRE_START + index * shotInterval,
-          tiltDegrees: side ? 0 : 12 * aimSide + (Math.random() * 2 - 1) * 13,
+          tiltDegrees: side ? 0 : 12 * aimSide + (random() * 2 - 1) * 13,
           side,
           late
         });
@@ -1211,6 +1220,14 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       ctx.rotate(warning.angle);
       ctx.globalAlpha = Math.min(1, .25 + warning.recency * .65 + .4 * tension);
       ctx.strokeStyle = warning.late ? "#d3a1ff" : warning.side ? "#ff9574" : "#ffc081";
+      const warningColor = ctx.strokeStyle;
+      const trail = ctx.createLinearGradient(0, 0, warning.maxLength, 0);
+      trail.addColorStop(0, warningColor);
+      trail.addColorStop(.58, warningColor + "c9");
+      trail.addColorStop(1, warningColor + "9c");
+      ctx.strokeStyle = trail;
+      ctx.shadowColor = warningColor;
+      ctx.shadowBlur = 3 + 5 * tension;
       ctx.lineWidth = (warning.side ? 2.5 : 2) + tension;
       ctx.setLineDash(warning.late ? [3, 4] : warning.side ? [4, 5] : [8, 7]);
       ctx.lineDashOffset = tension * 10;
@@ -1230,96 +1247,21 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       ctx.stroke();
       ctx.restore();
     }
-    for (const chain of chainPattern.chains) {
-      const length = chain.reachedTipThisFrame ? chain.maxLength : chain.length;
-      ctx.save();
-      ctx.translate(chain.x, chain.y);
-      ctx.rotate(chain.angle);
-      if (chain.impactAt !== undefined && !reducedMotion.matches && phaseElapsed - chain.impactAt < CHAIN_SLAM_DURATION) {
-        const t = (phaseElapsed - chain.impactAt) / CHAIN_SLAM_DURATION;
-        ctx.save();
-        ctx.translate(chain.maxLength, 0);
-        ctx.globalAlpha = 1 - t;
-        ctx.strokeStyle = "#c8fff1";
-        ctx.lineWidth = 3 - 2 * t;
-        ctx.beginPath();
-        for (const sign of [-1, 1]) {
-          ctx.moveTo(-t * 9, sign * (5 + t * 9));
-          ctx.lineTo(-10 - t * 4, sign * (12 + t * 8));
-        }
-        ctx.stroke();
-        ctx.restore();
-      }
-      drawChainLinks(length, !reducedMotion.matches, chain.late);
-      ctx.restore();
-    }
-  }
-  function drawChainLinks(length, moving = false, late = false) {
-    if (length <= 0) return;
-    ctx.lineJoin = "round";
-    const steel = ctx.createLinearGradient(0, -8, 0, 8);
-    steel.addColorStop(0, "#f2fff9");
-    steel.addColorStop(.26, late ? "#d3a1ff" : "#a4c2c1");
-    steel.addColorStop(.45, late ? "#614a85" : "#445766");
-    steel.addColorStop(.54, late ? "#eedaff" : "#edfff9");
-    steel.addColorStop(.78, late ? "#9c73ce" : "#819498");
-    steel.addColorStop(1, late ? "#44365f" : "#354957");
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, -11, length, 22);
-    ctx.clip();
-    // Anchor the links to the moving head so they travel through the launcher.
-    const firstLink = moving ? length % 34 - 34 : 0;
-    for (let center = firstLink, index = 0; center - 11 < length; center += 17, index++) {
-      const halfWidth = index % 2 === 0 ? 6 : 2;
-      ctx.beginPath();
-      ctx.moveTo(center - 7, -halfWidth);
-      ctx.lineTo(center + 7, -halfWidth);
-      ctx.lineTo(center + 11, 0);
-      ctx.lineTo(center + 7, halfWidth);
-      ctx.lineTo(center - 7, halfWidth);
-      ctx.lineTo(center - 11, 0);
-      ctx.closePath();
-      ctx.strokeStyle = "#111b23";
-      ctx.lineWidth = 6;
-      ctx.stroke();
-      ctx.strokeStyle = steel;
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
-      if (halfWidth === 6) {
-        ctx.fillStyle = late ? "#eedaff" : "#eafffa";
-        ctx.fillRect(center - 6, -7.4, 9, 1.4);
-        ctx.fillRect(center + 2, 4.7, 5, 1.3);
-      }
-    }
-    ctx.restore();
-
-    ctx.translate(length, 0);
-    // The point terminates at the same tip used for collision.
-    ctx.scale(Math.min(1, length / 23), 1);
-    drawPixelShape(ctx, steel, [-23,-4, -14,-5, -17,-9, -8,-7, 0,0, -8,7, -17,9, -14,5, -23,4]);
-    ctx.strokeStyle = "#101824";
-    ctx.lineWidth = 1.7;
-    ctx.stroke();
-    drawPixelShape(ctx, late ? "#f6e7ff" : "#eafffa", [-15,-8, -8,-6, 0,0, -11,-3]);
-    drawPixelShape(ctx, "#192336", [-20,0, -13,-5, -5,0, -13,5]);
-    drawPixelShape(ctx, late ? "#d3a1ff" : "#a0efe1", [-18,0, -13,-3, -8,0, -13,3]);
   }
   function createEchoPattern(enhanced) {
     const sides = ["left", "left", "left", "left", "right", "right", "right", "right", "top", "top", "bottom", "bottom"];
     // Keep every wall represented while changing the order of arrivals.
     for (let index = sides.length - 1; index > 0; index--) {
-      const other = Math.floor(Math.random() * (index + 1));
+      const other = Math.floor(random() * (index + 1));
       [sides[index], sides[other]] = [sides[other], sides[index]];
     }
     const shards = sides.map((side, index) => {
-      const alongWall = .12 + .76 * Math.random();
-      const angle = (.30 + .62 * Math.random()) * (Math.random() < .5 ? -1 : 1);
-      const speed = (enhanced ? 265 : 240) + 78 * Math.random();
+      const alongWall = .12 + .76 * random();
+      const angle = (.30 + .62 * random()) * (random() < .5 ? -1 : 1);
+      const speed = (enhanced ? 265 : 240) + 78 * random();
       const inward = speed * Math.cos(angle);
       const sideways = speed * Math.sin(angle);
-      const start = ECHO_FIRST_SHARD + index * ECHO_SHARD_INTERVAL + (Math.random() - .5) * .08;
+      const start = ECHO_FIRST_SHARD + index * ECHO_SHARD_INTERVAL + (random() - .5) * .08;
       const verticalWall = side === "left" || side === "right";
       const shard = {
         start,
@@ -1419,22 +1361,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       ctx.lineTo(next.x, next.y);
       ctx.stroke();
       drawPixelShape(ctx, "#cfacf6", [x, y - 8, x + 8, y, x, y + 8, x - 8, y]);
-    } else {
-      const trail = echoShardPosition(shard, Math.max(0, age - .075));
-      ctx.globalAlpha = shard.hitApplied ? .5 : 1;
-      ctx.strokeStyle = "rgba(173, 123, 217, .58)";
-      ctx.lineWidth = 6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(trail.x, trail.y);
-      ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.translate(x, y);
-      const size = ECHO_SHARD_RADIUS;
-      drawPixelShape(ctx, "#5c397d", [0, -size, size, 0, 0, size, -size, 0]);
-      drawPixelShape(ctx, untilRebound <= 0 ? "#ffa5d6" : "#d8b3f5",
-        [0, -size + 2, size - 2, 0, 0, size - 2, -size + 2, 0]);
-      drawPixelShape(ctx, "#fff3ff", [0, -5, 4, 0, 0, 5, -4, 0]);
     }
     ctx.restore();
   }
@@ -1477,25 +1403,25 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
   }
   function createVortexPattern(enhanced) {
-    const lastDirection = Math.random() < .5 ? 1 : -1;
+    const lastDirection = random() < .5 ? 1 : -1;
     const travel = enhanced ? 3 : 3.04;
     const interval = enhanced ? 1.54 : 1.42;
-    let upper = Math.random() < .5, repeats = 1;
+    let upper = random() < .5, repeats = 1;
     const storms = vortexSpins.map((spin, index) => {
-      const direction = index < 4 ? (Math.random() < .5 ? 1 : -1) : index === 4 ? lastDirection : -lastDirection;
+      const direction = index < 4 ? (random() < .5 ? 1 : -1) : index === 4 ? lastDirection : -lastDirection;
       if (index > 0) {
-        if (index === 5 || repeats === 2 || Math.random() < .65) {
+        if (index === 5 || repeats === 2 || random() < .65) {
           upper = !upper;
           repeats = 1;
         } else repeats++;
       }
       const storm = {
-        start: .8 + index * interval + .14 * (Math.random() - .5),
+        start: .8 + index * interval + .14 * (random() - .5),
         duration: travel,
         bend: .11,
         direction,
-        lane: (upper ? .27 : .73) + .08 * (Math.random() - .5),
-        phase: Math.random() * Math.PI * 2,
+        lane: (upper ? .27 : .73) + .08 * (random() - .5),
+        phase: random() * Math.PI * 2,
         spin: spin * direction,
         enhanced,
         particles: Array.from({ length: VORTEX_ORBITERS + 1 }, (_, index) => ({
@@ -1506,10 +1432,10 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       if (enhanced) {
         storm.releaseAge = travel / 2;
         // Aim one tangent toward the near wall so the other two split left and right.
-        const angle = (upper ? -1 : 1) * Math.PI / 2 + .5 * (Math.random() - .5);
+        const angle = (upper ? -1 : 1) * Math.PI / 2 + .5 * (random() - .5);
         storm.innerPhase = angle + direction * Math.PI / 2 + storm.spin * storm.releaseAge * 1.25;
         const center = vortexCenter(storm, storm.releaseAge);
-        const speed = 170 + 25 * Math.random();
+        const speed = 170 + 25 * random();
         storm.releases = [6, 7, 8].map(index => {
           const { x, y } = vortexOrbitPosition(storm, index, storm.releaseAge, center);
           const tangent = Math.atan2(y - center.y, x - center.x) - Math.sign(storm.spin) * Math.PI / 2;
@@ -1575,9 +1501,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
         continue;
       }
       if (age >= storm.duration) continue;
-      const center = vortexCenter(storm, age);
-      const earlier = Math.max(0, age - .072);
-      const trailCenter = vortexCenter(storm, earlier);
       const untilRelease = storm.enhanced ? storm.releaseAge - age : Infinity;
       if (untilRelease > 0 && untilRelease <= .80) {
         ctx.strokeStyle = color;
@@ -1591,26 +1514,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
           ctx.stroke();
         }
         ctx.setLineDash([]);
-      }
-      for (const particle of storm.particles) {
-        const { index, radius, hitApplied } = particle;
-        const { x, y } = vortexParticlePosition(storm, index, age, center);
-        const tail = vortexParticlePosition(storm, index, earlier, trailCenter);
-        ctx.globalAlpha = hitApplied ? .4 : .42;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = radius * .65;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(tail.x, tail.y);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        ctx.globalAlpha = hitApplied ? .55 : 1;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(x, y, radius, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.fillStyle = "#fff5e3";
-        ctx.fillRect(x - radius * .28, y - radius * .28, radius * .56, radius * .56);
       }
       ctx.globalAlpha = 1;
     }
@@ -1631,14 +1534,14 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   function offsetTarget(origin, size, margin, distance) {
     const left = origin - distance >= margin;
     const right = origin + distance <= size - margin;
-    const sign = left && (!right || Math.random() < .5) ? -1 : 1;
+    const sign = left && (!right || random() < .5) ? -1 : 1;
     return Math.round(origin + sign * distance);
   }
   function startKnightPattern(id, enhanced) {
     const blades = id === "blades";
     knightPattern = {
       blades, enhanced, round: 0, start: 0, count: blades || enhanced ? 3 : 4,
-      horizontal: !blades && Math.random() < .5
+      horizontal: !blades && random() < .5
     };
     prepareKnightRound(knightPattern, player.x, player.y);
     updateKnightHint(knightPattern);
@@ -1651,9 +1554,9 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       p.halfGap = p.enhanced ? 34 : 38;
       // Starting at the top or bottom costs more time to reach the other lane.
       const edge = Math.min(y - arena.y, arena.y + arena.h - y);
-      const travel = 138 + Math.random() * 34 - Math.max(0, 52 - edge);
+      const travel = 138 + random() * 34 - Math.max(0, 52 - edge);
       p.entry = offsetTarget(x - arena.x, arena.w, 60, travel);
-      p.exit = offsetTarget(p.entry, arena.w, 60, 86 + Math.random() * 14);
+      p.exit = offsetTarget(p.entry, arena.w, 60, 86 + random() * 14);
       p.short = { left: 0, right: 0 };
       p.long = { left: 0, right: 0 };
       p.duration = p.enhanced ? 4.55 : 3.04;
@@ -1661,10 +1564,10 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       if (p.round) p.horizontal = !p.horizontal;
       p.halfGap = p.enhanced ? 24 : 27;
       p.looks = [];
-      let at = Math.random() < .5 ? .50 : .66;
+      let at = random() < .5 ? .50 : .66;
       for (let i = 0; i < (p.enhanced ? 2 : 1); i++) {
         const horizontal = i === 0 ? p.horizontal : !p.horizontal;
-        const release = at + (Math.random() < .5 ? .30 : .46);
+        const release = at + (random() < .5 ? .30 : .46);
         const cut = release + (horizontal ? .56 : .64) - (p.enhanced ? .06 : 0);
         p.looks.push({ at, horizontal, release, cut, slash: {} });
         at = cut + .24;
@@ -1712,7 +1615,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       if (look.target === undefined) {
         const extent = look.horizontal ? arena.h : arena.w;
         const pos = look.horizontal ? y - arena.y : x - arena.x;
-        const distance = look.horizontal ? 50 + Math.random() * 14 : 66 + Math.random() * 16;
+        const distance = look.horizontal ? 50 + random() * 14 : 66 + random() * 16;
         // At mid-height, use the roomier side and always leave steel against the wall.
         const step = Math.min(distance, Math.max(pos, extent - pos) - p.halfGap - 6);
         look.target = offsetTarget(pos, extent, p.halfGap + 6, step);
@@ -1839,83 +1742,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       return;
     }
   }
-  function traceStar(size) {
-    ctx.beginPath();
-    for (let point = 0; point < 10; point++) {
-      const angle = -Math.PI / 2 + point * Math.PI / 5;
-      const radius = point % 2 === 0 ? size : size * .46;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-      if (point === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-  }
-  function buildStarHalo() {
-    const texture = document.createElement("canvas");
-    const radius = 48;
-    texture.width = texture.height = radius * 2;
-    const paint = texture.getContext("2d");
-    const light = paint.createRadialGradient(radius, radius, 0, radius, radius, radius);
-    light.addColorStop(0, "rgba(243, 247, 255, .80)");
-    light.addColorStop(.37, "rgba(229, 237, 255, .51)");
-    light.addColorStop(.64, "rgba(218, 229, 251, .19)");
-    light.addColorStop(1, "rgba(218, 229, 251, 0)");
-    paint.fillStyle = light;
-    paint.fillRect(0, 0, texture.width, texture.height);
-    return texture;
-  }
-  function drawStarHalo(radius, opacity) {
-    ctx.globalAlpha = opacity;
-    const smoothing = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(starHalo, -radius, -radius, radius * 2, radius * 2);
-    ctx.imageSmoothingEnabled = smoothing;
-  }
-  function drawStarShape(star) {
-    const fragment = star.type === "fragment";
-    const alpha = star.alpha ?? 1;
-    const haloSize = fragment ? 2.15 : 1.65;
-    const haloOpacity = star.giant ? .55 : fragment ? .29 : .44;
-    ctx.save();
-    ctx.translate(star.x, star.y);
-    drawStarHalo(star.size * haloSize, alpha * haloOpacity);
-    ctx.rotate(star.rotation);
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = star.giant ? "#e6e9ef" : "#fafbff";
-    traceStar(star.size);
-    ctx.fill();
-    ctx.restore();
-  }
-  function drawStarBurst(effect) {
-    const progress = effect.age / effect.duration;
-    const fade = 1 - progress;
-    let expansion = 1;
-    let flash = 0;
-    if (!reducedMotion.matches) {
-      expansion += effect.giant ? .88 * (1 - fade ** 3) : progress * .65;
-      if (effect.giant) {
-        const impact = Math.max(0, 1 - Math.abs(effect.age - .028) / .10) ** 2;
-        const echo = Math.max(0, 1 - Math.abs(effect.age - .30) / .095) ** 2;
-        flash = .51 * impact + .37 * echo;
-      }
-    }
-    const size = effect.size * expansion;
-    const afterimage = fade * (effect.giant ? .26 : .24);
-    ctx.save();
-    ctx.translate(effect.x, effect.y);
-    drawStarHalo(size * 1.03, afterimage * .7 + flash * .8);
-    ctx.rotate(effect.rotation);
-    ctx.globalAlpha = afterimage + flash;
-    ctx.fillStyle = effect.giant ? "#eef0f9" : "#d1d5e0";
-    traceStar(size);
-    ctx.fill();
-    ctx.restore();
-  }
-  function drawStarPattern() {
-    for (const effect of starPattern.burstEffects) drawStarBurst(effect);
-    for (const star of starPattern.stars) drawStarShape(star);
-  }
   function drawPixelShape(context, color, points) {
     context.fillStyle = color;
     context.beginPath();
@@ -1946,17 +1772,13 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     }
     if (impact && !reducedMotion.matches) {
       const age = phaseElapsed - impact.at;
-      const elapsed = impact.returnAt === null ? -1 : phaseElapsed - impact.returnAt;
-      const returning = !hit && elapsed >= 0 && elapsed < sectorReturnTime;
-      if (age < sectorChipTime || returning) {
-        // Follow the knight as it rises out of the arena after the third set.
+      if (age < sectorChipTime) {
         ctx.translate(0, -20 * (1 - focus));
         for (const dir of impact.dirs) {
           ctx.save();
           ctx.rotate(dir * Math.PI / 2);
           forEachSectorChain(dir, impact.walls, (slope, depth, side, index) => {
-            if (returning) drawReturningChain(slope, depth, index, elapsed, focus);
-            if (age < sectorChipTime) drawSectorContact(slope, depth, side, index, age / sectorChipTime);
+            drawSectorContact(slope, depth, side, index, age / sectorChipTime);
           });
           ctx.restore();
         }
@@ -1997,39 +1819,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     }
     ctx.restore();
   }
-  function drawReturningChain(slope, depth, index, elapsed, focus) {
-    // The crest travels back from the wall before the outer strands let go.
-    const u = elapsed - .009 * Math.abs(index);
-    const t = Math.max(0, Math.min(1, (u - .085) / .187));
-    const release = t * t * (3 - 2 * t);
-    const length = depth * Math.hypot(1, slope);
-    // Take up slack as the final arena gets shorter and the knight rises.
-    const head = length * (1 - release ** 1.7) * (.55 + .45 * focus);
-    if (head < 3) return;
-    ctx.save();
-    ctx.rotate(Math.atan2(-1, slope));
-    ctx.globalAlpha = .82 * focus * Math.min(1, (sectorReturnTime - elapsed) / .085);
-    const wave = d => Math.sin(Math.PI * d / head) * Math.sin(Math.PI * (2 * d / head + u * 15)) * (3 + release * 6);
-    for (let d = head - 5, j = 0; d > 0; d -= 10, j++) {
-      const crest = Math.max(0, 1 - Math.abs(d / length - (1 - u / .132)) / .22);
-      const half = (j % 2 ? 1.25 : 3) + crest * 1.9;
-      ctx.save();
-      ctx.translate(d, wave(d));
-      ctx.rotate(Math.atan2(wave(d + 2) - wave(d - 2), 4));
-      ctx.beginPath();
-      ctx.roundRect(-6, -half, 12, 2 * half, Math.min(2, half));
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = "#04090f";
-      ctx.stroke();
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = crest > .36 ? "#ddfff9" : "#8098a4";
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.translate(head, 0);
-    drawPixelShape(ctx, "#b5e4df", [0,0, -5,-4, -9,0, -5,4]);
-    ctx.restore();
-  }
   function sectorWarningOpacity(duration, remaining) {
     // Reserve the final 100 ms for a clear gap, even between overlapping directions.
     const fade = Math.max(0, Math.min(1, (remaining - sectorCueGap) / .1));
@@ -2062,31 +1851,30 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     ctx.stroke();
     ctx.clip();
     const edge = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(...walls));
-    edge.addColorStop(0, color + "77");
-    edge.addColorStop(.65, color + "b8");
+    edge.addColorStop(0, color + "48");
+    edge.addColorStop(.54, color + "93");
     edge.addColorStop(1, color);
     ctx.fillStyle = edge;
     const cue = Math.max(0, Math.min(1, 1 - timer / chainPattern.sector.cueTime));
     ctx.globalAlpha = opacity * (hit ? .3 : reducedMotion.matches ? .4 : chainPattern.enhanced ? .5 : .18 + .32 * Math.sin(cue * Math.PI));
     ctx.fill();
+    if (!hit && !reducedMotion.matches) {
+      const r = Math.max(...walls) * 1.4 * (1 - (1 - cue) ** 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = opacity * .39 * (1 - cue);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.globalAlpha = opacity;
-    for (const dir of dirs) drawSectorFan(dir, walls, hit, timer, color);
+    for (const dir of dirs) drawSectorFan(dir, walls, hit, color);
   }
-  function drawSectorFan(dir, walls, hit, timer, color) {
+  function drawSectorFan(dir, walls, hit, color) {
     const front = walls[dir];
     ctx.save();
     ctx.rotate(dir * Math.PI / 2);
-    if (hit) {
-      const progress = (sectorHitTime - timer) / CHAIN_EXTEND_DURATION;
-      const reach = reducedMotion.matches ? 1 : 1 - (1 - Math.min(1, progress)) ** 2;
-      forEachSectorChain(dir, walls, (slope, depth) => {
-        ctx.save();
-        ctx.rotate(Math.atan2(-1, slope));
-        ctx.scale(.66, .66);
-        drawChainLinks(depth * Math.hypot(slope, 1) * reach / .66);
-        ctx.restore();
-      });
-    } else {
+    if (!hit) {
       // Keep the cue by the wall, clear of the moving knight and scarf.
       ctx.translate(0, -front);
       ctx.strokeStyle = "#ffaaaa";
@@ -2133,11 +1921,40 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       const amber = crossing ? LIGHTNING_CROSS_ROUTE[previewStep].includes(lane)
         : (lane + (charge > .65 ? 1 : 0)) % 3 === 0;
       const color = amber ? "#ffc365" : "#ff7067";
-      ctx.fillStyle = amber ? "#ffc36515" : "#ff706715";
+      // Flush both rail edges with light as charge builds. The band is
+      // confined to the real column, including the variable reverse widths.
+      const rail = ctx.createLinearGradient(left, 0, left + width, 0);
+      rail.addColorStop(0, color + "8d");
+      rail.addColorStop(.12, color + "30");
+      rail.addColorStop(.5, color + "14");
+      rail.addColorStop(.88, color + "30");
+      rail.addColorStop(1, color + "8d");
+      ctx.fillStyle = rail;
       ctx.fillRect(left, arena.y, width, arena.h);
+      const progress = Math.max(0, Math.min(1, charge));
+      ctx.fillStyle = color;
+      for (const edge of [left, left + width - 1.2]) {
+        ctx.fillRect(edge, bottom - arena.h * progress, 1.2, arena.h * progress);
+      }
+      if (!reducedMotion.matches) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left, arena.y, width, arena.h);
+        ctx.clip();
+        ctx.globalAlpha = .28 + .55 * progress;
+        for (let i = 0; i < 9; i++) {
+          const along = (progress * .87 + i * .618) % 1;
+          const offset = (.5 + .39 * Math.sin(i * 17 + lane)) * width;
+          ctx.fillRect(left + offset, bottom - along * arena.h, 1.1, 2 + 7 * progress);
+        }
+        ctx.restore();
+      }
       if (marker < 10) continue;
       ctx.fillStyle = "#151219";
       ctx.fillRect(x, y, marker, marker);
+      ctx.save();
+      ctx.shadowBlur = 3 + 8 * progress;
+      ctx.shadowColor = color;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.8;
       ctx.strokeRect(x, y, marker, marker);
@@ -2146,61 +1963,10 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       const center = x + marker / 2 - stem / 2;
       ctx.fillRect(center, y + marker * .23, stem, marker * .32);
       ctx.fillRect(center, y + marker * .68, stem, stem);
+      ctx.restore();
       if (crossing) ctx.fillRect(left + 3, bottom - 3, (width - 6) * charge, 3);
     }
     ctx.restore();
-  }
-  const lightningColors = ["#68f3b1", "#ffc458", "#a58aff", "#5bd8ff", "#ff7798"];
-  const boltEdges = [-.02, .075, -.085, .11, -.06, .09, -.10, .025, -.045, .055, 0];
-  function drawLightningColumn(strike, width, finale) {
-    const column = lightning.reverseColumns?.[strike.lane];
-    const left = column?.left ?? arena.x + strike.lane * width;
-    width = column?.width ?? width;
-    const center = left + width / 2;
-    const top = 12;
-    const bottom = arena.y + arena.h;
-    const length = bottom - top;
-    const remaining = Math.min(1, strike.timer / .16);
-    const color = lightningColors[(strike.lane + lightning.group + (finale ? 2 : 0)) % lightningColors.length];
-    const ridge = strike.lane % 2 === 0 ? 1 : -1;
-    const halfWidth = width * (finale ? .29 : .32);
-    const spine = (index) => center + width * ridge * boltEdges[index];
-
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = .11 + remaining * .15;
-    ctx.fillRect(left, arena.y, width, arena.h);
-    ctx.beginPath();
-    for (let i = 0; i < boltEdges.length; i++) {
-      ctx.lineTo(spine(i) - halfWidth * (i % 2 ? .62 : 1), top + length * i / (boltEdges.length - 1));
-    }
-    for (let i = boltEdges.length - 1; i >= 0; i--) {
-      ctx.lineTo(spine(i) + halfWidth * (i % 2 ? 1 : .68), top + length * i / (boltEdges.length - 1));
-    }
-    ctx.closePath();
-    ctx.globalAlpha = .28 + remaining * .62;
-    ctx.fill();
-    const coreWidth = width * (finale ? .25 : .32);
-    const core = reducedMotion.matches ? .76 : Math.min(1, Math.max(0, (remaining - .29) / .48));
-    if (core > 0) {
-      ctx.globalAlpha = core;
-      ctx.fillStyle = "#f7feff";
-      ctx.fillRect(center - coreWidth / 2, top, coreWidth, length);
-    }
-    ctx.globalAlpha = .26 + remaining * .55;
-    drawPixelShape(ctx, color, [
-      center - width * .46, bottom - width * .22, center - width * .16, bottom - width * .09,
-      center, bottom - width * .31, center + width * .13, bottom - width * .10,
-      center + width * .45, bottom - width * .23, center + width * .30, bottom,
-      center - width * .30, bottom
-    ]);
-    ctx.restore();
-  }
-  function drawLightningStrike() {
-    const finale = lightning.mode.startsWith("finale");
-    const sweep = lightning.mode === "sweepStrike";
-    const width = arena.w / (sweep ? lightning.sweepLaneCount : finale ? 5 : LIGHTNING_LANES);
-    for (const strike of lightning.activeStrikes) drawLightningColumn(strike, width, finale || sweep || !!lightning.reverseColumns);
   }
   function currentLook(p) {
     return p.looks.find(look => p.time < look.release);
@@ -2214,7 +1980,12 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
-    ctx.fillStyle = "#fa808021";
+    const light = ctx.createLinearGradient(0, y, 0, y + h);
+    light.addColorStop(0,"#fa808057");
+    light.addColorStop(.4,"#fa80801c");
+    light.addColorStop(.6,"#fa80801c");
+    light.addColorStop(1,"#fa808057");
+    ctx.fillStyle = light;
     ctx.fillRect(x, y, w, h);
     ctx.lineWidth = 1.6;
     ctx.strokeStyle = "#fa808047";
@@ -2239,54 +2010,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       ctx.lineTo(x+w,y+h/2);
     }
     ctx.stroke();
-    ctx.restore();
-  }
-  // Draw the metal and its cutting face together. The bright edge is the collision boundary.
-  function drawSteel(length, age) {
-    if (length <= 0) return;
-    const h = bladeHeight / 2;
-    ctx.save();
-    ctx.translate(length, h);
-    ctx.beginPath();
-    ctx.rect(-length,-h,length,2*h);
-    ctx.clip();
-    const steel = ctx.createLinearGradient(0,-h,0,h);
-    steel.addColorStop(0,"#405666");
-    steel.addColorStop(.5,"#101827");
-    steel.addColorStop(1,"#3a4b5d");
-    ctx.fillStyle = steel;
-    ctx.fillRect(-length,-h,length,2*h);
-    ctx.strokeStyle = "#87a0ac";
-    ctx.strokeRect(-length,-h,length,2*h);
-    drawPixelShape(ctx,"#869eac",[-length,-27,-42,-27,0,0,-42,27,-length,27]);
-    drawPixelShape(ctx,"#d1dee3",[-length,-27,-42,-27,0,0,-length,-2]);
-    drawPixelShape(ctx,"#506173",[-length,1,-28,1,-45,27,-length,27]);
-    drawPixelShape(ctx,"#b7cfd7",[-length,24,-42,24,0,0,-42,27,-length,27]);
-    ctx.fillStyle = "#f1fffa";
-    ctx.fillRect(-length,-27,Math.max(0,length-42),2);
-    ctx.fillStyle = "#26374a";
-    ctx.fillRect(-length,-1,length,2);
-    if (!reducedMotion.matches && age < .55) {
-      const k = age / .55;
-      ctx.globalAlpha = .4 * (1-k);
-      const x = -length * (1-k);
-      drawPixelShape(ctx,"#f2fffe",[x-30,-27,x,-27,x-21,27,x-50,27]);
-      ctx.globalAlpha = 1;
-    }
-    drawPixelShape(ctx,"#1a2839",[-66,0,-43,-7,-21,0,-43,7]);
-    drawPixelShape(ctx,"#a0efe1",[-54,0,-43,-3,-33,0,-43,3]);
-    ctx.fillStyle = "#dcfff6";
-    ctx.fillRect(-2,-h,2,h*2);
-    for (const y of [h-7,7-h]) drawPixelShape(ctx,"#dcfff6",[0,y,-9,y-5,-6,y,-9,y+5]);
-    ctx.restore();
-  }
-  function drawBladePair(pair, y, age) {
-    ctx.save();
-    ctx.translate(0,y);
-    drawSteel(pair.left,age);
-    ctx.translate(arena.w,0);
-    ctx.scale(-1,1);
-    drawSteel(pair.right,age);
     ctx.restore();
   }
   function drawGapTrack(from, to, y) {
@@ -2315,8 +2038,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       drawCutWarning(0,bottom,w,h,intervalProgress(t,shortThrust.stop,longThrust.start));
     }
     const returning = p.enhanced && t >= returnThrust.start;
-    drawBladePair(p.short,0,t-(returning ? returnThrust.start : shortThrust.start));
-    drawBladePair(p.long,bottom,t-longThrust.start);
     if (t >= shortThrust.stop && t < slide.stop) {
       drawGapTrack(p.entry,p.exit,9);
     }
@@ -2692,7 +2413,9 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     drawMeter, resolveFight, startFight,
     acceptReward() { if (phase === "reward") setPhase("menu"); },
     drawExecution, echoShardPosition, vortexCenter, vortexParticlePosition,
-    forEachSectorChain, sectorWalls, currentLook, gazeCharge,
+    forEachSectorChain, sectorWalls, sectorPosition, currentLook, gazeCharge,
+    bladeHeight, cutDuration, spiralStarPosition, ECHO_SHARD_RADIUS, VORTEX_ORBITERS,
+    CHAIN_EXTEND_DURATION, CHAIN_SLAM_DURATION, sectorHitTime, sectorReturnTime,
     get phase() { return phase; },
     get elapsed() { return phaseElapsed; },
     get turn() { return turnCount; },
