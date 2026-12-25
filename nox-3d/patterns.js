@@ -1,14 +1,13 @@
 // Offline port from ../index.html. Keep attack functions in the original 640×390
-// coordinate system. Only the adapter knows about the camera and the 3D HUD.
+// coordinate system. The notebook renderer handles scaling and the HUD.
 window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   "use strict";
   const executionCtx = execution.getContext("2d");
   const surface = document.createElement("canvas");
   surface.width = 1280;
   surface.height = 780;
-  // Three uploads this canvas as a texture. Keep the small warning pass on
-  // the CPU to avoid GPU readback stalls on the first gradient and mask.
-  const ctx = surface.getContext("2d", { willReadFrequently: true });
+  // Keep the same warning geometry at a 2x drawing resolution.
+  const ctx = surface.getContext("2d");
   const hint = { textContent: "" }, dialog = { textContent: "" };
   let turnCount = 0, phaseElapsed = 0, attackFx = null;
   function setPhase(next) {
@@ -21,18 +20,19 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     if (turnCount === PATTERNS_PER_PHASE) player.items += PHASE_TWO_POTIONS;
     setPhase(turnCount === PATTERNS_PER_PHASE ? "reward" : "return");
   }
-  function drawFloor() {
+  // Paint the cues in arena space. Only lightning has exclamation marks.
+  function drawFloor(onLane = () => {}) {
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     ctx.save();
     const sector = chainPattern?.sector;
-    if (sector) drawSectorChains(sectorFocus());
+    if (sector) drawSectorChains();
     else if (chainPattern) drawChainPattern();
     if (knightPattern) drawKnightPattern(knightPattern);
     if (echoPattern) drawEchoPattern();
     if (vortexPattern) drawVortexPattern();
 
-    if (lightning?.mode === "warning" || lightning?.mode.endsWith("Warning")) drawLightningWarning();
+    if (lightning?.mode === "warning" || lightning?.mode.endsWith("Warning")) drawLightningWarning(onLane);
     ctx.restore();
   }
   // Replay can supply its own random stream without affecting visual effects
@@ -203,7 +203,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     hint.textContent = turnCount === PATTERNS_PER_PHASE + 1
       ? "2페이즈 · 강화된 별 공격이 시작됩니다."
       : currentPattern().id === "blades" ? "마주 오는 칼날을 피해 움직이는 틈을 따라가세요."
-      : currentPattern().id === "watch" ? "붉은 시선이 닿으면 멈추고, 사라지면 빗금을 피하세요."
+      : currentPattern().id === "watch" ? "등불이 멈추면 가만히 있다가, 빛이 거두어지면 틈으로 피하세요."
       : "녹스가 공격을 준비합니다. 마름모를 움직여 피하세요.";
     setPhase("dodgeIntro");
   }
@@ -251,25 +251,25 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
         finishTimer: .5
       };
       hint.textContent = enhanced
-        ? "주황 사슬이 나갈 때 보라 점선의 조준이 고정됩니다."
-        : "위와 옆의 점선을 보고 피하세요. 사슬이 점점 빨라집니다.";
+        ? "첫 사슬이 뻗으면 녹슨 사슬이 뒤따라옵니다."
+        : "위와 옆의 쇠촉을 보세요. 사슬이 점점 빨라집니다.";
       return;
     }
     if (id === "echo") {
       echoPattern = createEchoPattern(enhanced);
-      hint.textContent = enhanced ? "첫 반사에서 꺾입니다. 벽의 분홍 점선을 보세요."
+      hint.textContent = enhanced ? "벽에서 꺾입니다. 바닥의 흔적을 살피세요."
         : "되울림  ·  벽에 튕겨 돌아오는 파편 사이를 빠져나가세요.";
       return;
     }
     if (id === "vortex") {
       vortexPattern = createVortexPattern(enhanced);
-      hint.textContent = enhanced ? "회오리가 중앙을 지나며 파편을 날립니다. 점선을 피하세요."
-        : "핵이 들어오면 중앙에서 위쪽 회오리는 아래로, 아래쪽 회오리는 위로 피하세요.";
+      hint.textContent = enhanced ? "회오리가 중앙을 지날 때 날아오는 돌을 피하세요."
+        : "회오리의 중심과 휘말려 도는 돌을 피하세요.";
       return;
     }
     lightning = { enhanced, mode: "warning", group: 0, strikeIndex: 0, timer: 0, shakeTimer: 0, finaleLanes: [] };
     setLightningWarning();
-    hint.textContent = "느낌표가 표시된 열에서 벗어나세요.";
+    hint.textContent = "느낌표가 없는 칸으로 피하세요.";
   }
   function setLightningWarning() {
     lightning.mode = "warning";
@@ -370,7 +370,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   const sectorResizeTime = .36;
   const sectorCueGap = .1;
   const sectorHitTime = .18;
-  const sectorChipTime = .18;
   const sectorReturnTime = .32;
   const sectorPushTime = .14;
   const sectorPushDistance = 48;
@@ -444,8 +443,8 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     const label = round === 1 ? "첫" : round === sectorRounds ? "마지막" : "다음";
     const warning = marks === markLimit - 1 ? "한 번 더 맞으면 즉사합니다." : `표식이 ${markLimit}개 쌓이면 즉사합니다.`;
     hint.textContent = label + " 세트 · " + (chainPattern.enhanced
-      ? "세 방향이 붉으면 빈 곳으로 피하세요. "
-      : "다섯 방향을 기억하세요. ") + warning;
+      ? "먼지가 없는 곳으로 피하세요. "
+      : "먼지가 이는 순서를 기억하세요. ") + warning;
   }
   function beginSectorChains() {
     const remainingStarts = [0, 1, 2, 3];
@@ -713,7 +712,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
           lightning.sweepStep = 0;
           lightning.sweepRoute = rollLightningSweep(player.x);
           setLightningSweepWarning(1.05);
-          hint.textContent = "청록색 안전 구역이 이동하다 방향을 바꿉니다.";
+          hint.textContent = "빗금이 없는 틈을 따라가세요. 방향이 바뀝니다.";
         } else {
           lightning.mode = "finaleOddWarning";
           lightning.timer = .4;
@@ -1212,42 +1211,13 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     return groups;
   }
   function drawChainPattern() {
-    const warningGroups = groupChainWarnings();
-    for (const warning of warningGroups) {
-      const tension = reducedMotion.matches ? 0 : Math.max(0, 1 - warning.remaining / .15);
-      ctx.save();
-      ctx.translate(warning.x, warning.y);
-      ctx.rotate(warning.angle);
-      ctx.globalAlpha = Math.min(1, .25 + warning.recency * .65 + .4 * tension);
-      ctx.strokeStyle = warning.late ? "#d3a1ff" : warning.side ? "#ff9574" : "#ffc081";
-      const warningColor = ctx.strokeStyle;
-      const trail = ctx.createLinearGradient(0, 0, warning.maxLength, 0);
-      trail.addColorStop(0, warningColor);
-      trail.addColorStop(.58, warningColor + "c9");
-      trail.addColorStop(1, warningColor + "9c");
-      ctx.strokeStyle = trail;
-      ctx.shadowColor = warningColor;
-      ctx.shadowBlur = 3 + 5 * tension;
-      ctx.lineWidth = (warning.side ? 2.5 : 2) + tension;
-      ctx.setLineDash(warning.late ? [3, 4] : warning.side ? [4, 5] : [8, 7]);
-      ctx.lineDashOffset = tension * 10;
-      ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.lineTo(warning.maxLength, 0);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = warning.late ? "#e9c9ff" : "#ffe0ad";
-      ctx.fillStyle = ctx.strokeStyle;
-      ctx.fillRect(0, -7, 3, 14);
-      ctx.translate(-3 * tension, 0);
-      ctx.beginPath();
-      ctx.moveTo(6, -5);
-      ctx.lineTo(12, 0);
-      ctx.lineTo(6, 5);
-      ctx.stroke();
-      ctx.restore();
+    for (const w of groupChainWarnings()) {
+      const t = Math.max(0, Math.min(1, 1-w.remaining/.18));
+      penMark(w.x, w.y, w.endX-w.x, w.endY-w.y, 8+t*3,
+        .54+.31*w.recency+.15*t, w.x+w.y, w.late);
     }
   }
+
   function createEchoPattern(enhanced) {
     const sides = ["left", "left", "left", "left", "right", "right", "right", "right", "top", "top", "bottom", "bottom"];
     // Keep every wall represented while changing the order of arrivals.
@@ -1336,34 +1306,19 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
   }
   function drawEchoShard(shard, elapsed) {
     const age = elapsed - shard.start;
-    const { x, y } = echoShardPosition(shard, Math.max(0, age));
-    ctx.save();
-    const untilRebound = shard.rebound ? shard.rebound.time - age : Infinity;
-    if (untilRebound > 0 && untilRebound <= .48) {
+    const until = shard.rebound ? shard.rebound.time-age : Infinity;
+    if (until > 0 && until <= .48) {
       const wall = echoShardPosition(shard, shard.rebound.time);
-      const outgoing = echoShardPosition(shard, shard.rebound.time + .24);
-      ctx.strokeStyle = "#ffa5d6";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(wall.x, wall.y);
-      ctx.lineTo(outgoing.x, outgoing.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      const next = echoShardPosition(shard, shard.rebound.time+.24);
+      penMark(wall.x,wall.y,next.x-wall.x,next.y-wall.y,9,1,shard.start,true);
     }
     if (age < 0) {
-      const next = echoShardPosition(shard, Math.min(.26, shard.firstWallTime));
-      ctx.strokeStyle = "#cfacf6";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(next.x, next.y);
-      ctx.stroke();
-      drawPixelShape(ctx, "#cfacf6", [x, y - 8, x + 8, y, x, y + 8, x - 8, y]);
+      const p = echoShardPosition(shard,0);
+      const next = echoShardPosition(shard,Math.min(.26,shard.firstWallTime));
+      penMark(p.x,p.y,next.x-p.x,next.y-p.y,10,1,shard.start);
     }
-    ctx.restore();
   }
+
   function drawEchoPattern() {
     const { elapsed, shards } = echoPattern;
     ctx.save();
@@ -1473,20 +1428,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     }
     return pattern.elapsed >= pattern.end;
   }
-  function drawVortexWarning(storm, color) {
-    const x = storm.direction === 1 ? arena.x + 13 : arena.x + arena.w - 13;
-    const y = Math.max(arena.y + 20, Math.min(arena.y + arena.h - 20, vortexCenter(storm, .36).y));
-    const dx = storm.direction * 15;
-    drawPixelShape(ctx, color, [x, y - 11, x + dx, y, x, y + 11, x, y + 4,
-      x - dx / 2, y + 4, x - dx / 2, y - 4, x, y - 4]);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x, y, 21, -.9, .9);
-    ctx.moveTo(x - 21 * Math.cos(.9), y + 21 * Math.sin(.9));
-    ctx.arc(x, y, 21, Math.PI - .9, Math.PI + .9);
-    ctx.stroke();
-  }
   function drawVortexPattern() {
     const { elapsed, storms } = vortexPattern;
     ctx.save();
@@ -1494,31 +1435,25 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     ctx.rect(arena.x, arena.y, arena.w, arena.h);
     ctx.clip();
     for (const storm of storms) {
-      const color = storm.direction === 1 ? "#a4c6ff" : "#ffb781";
       const age = elapsed - storm.start;
-      if (age < 0) {
-        if (age >= -VORTEX_WARNING) drawVortexWarning(storm, color);
-        continue;
-      }
-      if (age >= storm.duration) continue;
-      const untilRelease = storm.enhanced ? storm.releaseAge - age : Infinity;
-      if (untilRelease > 0 && untilRelease <= .80) {
-        ctx.strokeStyle = color;
-        ctx.globalAlpha = .72;
-        ctx.lineWidth = 1.7;
-        ctx.setLineDash([4, 6]);
-        for (const ray of storm.releases) {
-          ctx.beginPath();
-          ctx.moveTo(ray.x, ray.y);
-          ctx.lineTo(ray.x + ray.vx * .65, ray.y + ray.vy * .65);
-          ctx.stroke();
+      if (age < 0 && age >= -VORTEX_WARNING) {
+        const x = storm.direction === 1 ? arena.x : arena.x + arena.w;
+        const y = Math.max(arena.y+20, Math.min(arena.y+arena.h-20,vortexCenter(storm,.36).y));
+        const t = reducedMotion.matches ? 1 : 1+age/VORTEX_WARNING;
+        for (let i=-2;i<=2;i++) {
+          const dy = i*11;
+          penMark(x,y+dy,storm.direction*(30+25*t-Math.abs(dy)),dy*.51,10,.6+.4*t,i+2);
         }
-        ctx.setLineDash([]);
       }
-      ctx.globalAlpha = 1;
+      if (age<0 || age>=storm.duration || !storm.enhanced) continue;
+      const until = storm.releaseAge - age;
+      if (until>0 && until<=.80) for (const ray of storm.releases) {
+        penMark(ray.x,ray.y,ray.vx*.65,ray.vy*.65,9,1,ray.x,true);
+      }
     }
     ctx.restore();
   }
+
   // A round has one clock for movement, telegraphs, collisions and impact cues.
   const shortThrust = { start: .89, stop: 1.07 };
   const longThrust = { start: 1.64, stop: 1.82 };
@@ -1649,17 +1584,18 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     let text;
     if (p.blades) {
       const lane = p.top ? "위" : "아래";
-      text = p.time < shortThrust.start ? "먼저 빗금을 피하고 틈 앞에 서세요."
+      text = p.time < shortThrust.start ? "양옆의 칼날이 닿지 않는 틈을 찾으세요."
         : p.time < longThrust.start ? lane + "쪽 틈으로 들어가세요!"
-        : p.time < opening.start || !p.enhanced ? "금빛 선을 따라 틈 안에서 이동하세요."
+        : p.time < opening.start || !p.enhanced ? "칼끝 사이의 틈이 움직입니다. 함께 이동하세요."
         : p.time < returnThrust.start ? "맞은편이 열리면 건너가세요!"
         : "틈을 따라 되돌아가세요!";
     } else {
       const look = currentLook(p);
       const next = p.looks.find(a => p.time < a.cut);
       text = look && p.time >= look.at ? "정지!"
-        : !next ? "베기!" : next.target === undefined ? "붉은 시선이 닿으면 멈추세요."
-        : next === p.looks[0] ? "빗금이 없는 틈으로 피하세요!" : "두 틈이 겹치는 곳으로!";
+        : p.looks.some(a => p.time >= a.cut && p.time < a.cut + cutDuration) ? "쇠살 발사!"
+        : !next ? "틈을 지키세요." : next.target === undefined ? "등불이 나를 비추면 멈추세요."
+        : next === p.looks[0] ? "흔적이 없는 틈으로 피하세요!" : "두 틈이 겹치는 곳으로!";
     }
     if (hint.textContent !== text) hint.textContent = text;
   }
@@ -1750,74 +1686,40 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     context.closePath();
     context.fill();
   }
-  function sectorFocus() {
-    const { mode, timer } = chainPattern;
-    const remaining = reducedMotion.matches ? 0 : Math.max(0, timer / sectorResizeTime);
-    const t = mode === "closing" ? 1 - remaining : mode === "opening" ? remaining : 1;
-    return t * t * (3 - 2 * t);
-  }
-  function drawSectorChains(focus) {
-    const { sector, mode, timer } = chainPattern;
-    const { origin, route, step, impact } = sector;
-    const hit = mode === "sectorHit";
+  function drawSectorChains() {
+    const { sector, mode, timer, enhanced } = chainPattern;
+    if (mode!=="sectorAim" && mode!=="sectorHit") return;
+    const { origin, route, step, cueTime } = sector;
+    const walls = sectorWalls(sector);
+    const power = mode==="sectorHit" ? .55 : enhanced ? sectorWarningOpacity(cueTime,timer) : 1;
+    if (power<=0) return;
     ctx.save();
-    ctx.translate(origin.x, origin.y);
-    if (mode === "sectorAim" || hit) {
-      const opacity = !hit && chainPattern.enhanced ? sectorWarningOpacity(sector.cueTime, timer) : 1;
-      if (opacity > 0) {
-        ctx.save();
-        drawSectorArea(route[step], sectorWalls(sector), hit, timer, opacity);
-        ctx.restore();
-      }
-    }
-    if (impact && !reducedMotion.matches) {
-      const age = phaseElapsed - impact.at;
-      if (age < sectorChipTime) {
-        ctx.translate(0, -20 * (1 - focus));
-        for (const dir of impact.dirs) {
-          ctx.save();
-          ctx.rotate(dir * Math.PI / 2);
-          forEachSectorChain(dir, impact.walls, (slope, depth, side, index) => {
-            drawSectorContact(slope, depth, side, index, age / sectorChipTime);
-          });
-          ctx.restore();
-        }
-      }
+    ctx.translate(origin.x,origin.y);
+    for (const dir of route[step]) {
+      ctx.save();
+      const a=dir*Math.PI/2;
+      ctx.rotate(a);
+      forEachSectorChain(dir,walls,(slope,d,side,i)=>{
+        const narrow = i % 2 !== 0;
+        penMark(slope*9,-9,slope*(d-9),9-d,narrow?7:13,
+          power*(reducedMotion.matches?1:.68)*(narrow?.7:1),i+7,true);
+      });
+      ctx.restore();
     }
     ctx.restore();
-    // The rigged 3D knight stands at sector.origin.
   }
+
   function forEachSectorChain(dir, walls, drawLink) {
     const front = walls[dir];
-    for (let i = -3; i <= 3; i++) {
-      const slope = i * .29;
+    // Render the same fifteen rays for the warning grooves and the harpoons.
+    // Even indices retain the seven original bearings. Keep the outermost
+    // tips just inside the diagonals, clipping each ray at the nearer wall.
+    for (let i = -7; i <= 7; i++) {
+      const slope = Math.abs(i) === 7 ? Math.sign(i)*.96 : i*.145;
       const side = walls[(dir + (i < 0 ? 3 : 1)) % 4];
       const depth = i === 0 ? front : Math.min(front, side / Math.abs(slope));
       drawLink(slope, depth, depth < front, i);
     }
-  }
-  function drawSectorContact(slope, depth, side, index, t) {
-    ctx.save();
-    ctx.translate(slope * depth, -depth);
-    if (side) ctx.rotate(Math.sign(index) * Math.PI / 2);
-    // A bright notch on the struck wall, then slivers scattering inward.
-    const flash = Math.max(0, 1 - t * 1.9);
-    ctx.globalAlpha = flash;
-    ctx.fillStyle = "#a0efe1";
-    ctx.fillRect(-11, -3, 22, 6);
-    drawPixelShape(ctx, "#f2fff9", [-14,0, -3,-2, 0,-8, 3,-2, 14,0, 3,3, 0,15, -3,3]);
-    ctx.globalAlpha = 1 - t * t;
-    for (let j = 0; j < 5; j++) {
-      const seed = index * 7 + j * 3;
-      const angle = (j - 2) * .48 + .15 * Math.sin(seed);
-      const d = (13 + 21 * (.5 + .5 * Math.cos(seed))) * Math.sqrt(t);
-      ctx.save();
-      ctx.translate(Math.sin(angle) * d, Math.cos(angle) * d + t * t * 6);
-      ctx.rotate(-angle + t * Math.sin(seed) * 4);
-      drawPixelShape(ctx, j % 2 ? "#a4c2c1" : "#f2fff9", [0,-4, 1.7,0, 0,4 + 7*flash, -1.7,1]);
-      ctx.restore();
-    }
-    ctx.restore();
   }
   function sectorWarningOpacity(duration, remaining) {
     // Reserve the final 100 ms for a clear gap, even between overlapping directions.
@@ -1826,70 +1728,7 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     const appear = Math.max(0, Math.min(1, (duration - remaining) / .06));
     return appear * fade;
   }
-  function drawSectorArea(dirs, walls, hit, timer, opacity) {
-    const color = hit ? "#a0efe1" : "#ff3838";
-    ctx.globalAlpha = opacity;
-    // Trace the outside of the active area once, without seams between adjacent fans.
-    const first = dirs.find(dir => !dirs.includes((dir + 3) % 4));
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    for (let i = 0; i < dirs.length; i++) {
-      const dir = (first + i) % 4;
-      const front = walls[dir], left = walls[(dir + 3) % 4], right = walls[(dir + 1) % 4];
-      ctx.save();
-      ctx.rotate(dir * Math.PI / 2);
-      if (left < front) ctx.lineTo(-left, -left);
-      ctx.lineTo(-Math.min(left, front), -front);
-      ctx.lineTo(Math.min(right, front), -front);
-      if (right < front) ctx.lineTo(right, -right);
-      ctx.restore();
-    }
-    ctx.closePath();
-    ctx.strokeStyle = color;
-    ctx.lineJoin = "bevel";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.clip();
-    const edge = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.max(...walls));
-    edge.addColorStop(0, color + "48");
-    edge.addColorStop(.54, color + "93");
-    edge.addColorStop(1, color);
-    ctx.fillStyle = edge;
-    const cue = Math.max(0, Math.min(1, 1 - timer / chainPattern.sector.cueTime));
-    ctx.globalAlpha = opacity * (hit ? .3 : reducedMotion.matches ? .4 : chainPattern.enhanced ? .5 : .18 + .32 * Math.sin(cue * Math.PI));
-    ctx.fill();
-    if (!hit && !reducedMotion.matches) {
-      const r = Math.max(...walls) * 1.4 * (1 - (1 - cue) ** 2);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = opacity * .39 * (1 - cue);
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = opacity;
-    for (const dir of dirs) drawSectorFan(dir, walls, hit, color);
-  }
-  function drawSectorFan(dir, walls, hit, color) {
-    const front = walls[dir];
-    ctx.save();
-    ctx.rotate(dir * Math.PI / 2);
-    if (!hit) {
-      // Keep the cue by the wall, clear of the moving knight and scarf.
-      ctx.translate(0, -front);
-      ctx.strokeStyle = "#ffaaaa";
-      ctx.lineWidth = 4;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.moveTo(-14, 20);
-      ctx.lineTo(0, 6);
-      ctx.lineTo(14, 20);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-  function drawLightningWarning() {
+  function drawLightningWarning(onLane) {
     const finale = lightning.mode.startsWith("finale");
     const sweep = lightning.mode === "sweepWarning";
     const reverse = lightning.reverseColumns;
@@ -1902,59 +1741,37 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     const previewStep = crossing
       ? Math.min(LIGHTNING_CROSS_LANES - 1, Math.floor((1 - lightning.timer / lightning.warningDuration) * LIGHTNING_CROSS_LANES + 1e-9))
       : -1;
-    if ((sweep && !crossing) || (reverse && lightning.reverseStep % 2)) {
-      const left = reverse ? Math.max(arena.x, lightning.lockX - 48) : arena.x + lightning.sweepSafeLane * laneWidth;
-      const safeWidth = reverse ? Math.min(arena.x + arena.w, lightning.lockX + 48) - left : laneWidth * lightning.sweepSafeWidth;
-      ctx.fillStyle = "#74e3cb24";
-      ctx.fillRect(left, arena.y, safeWidth, arena.h);
-      ctx.strokeStyle = "#89f4db";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(left + 2, arena.y + 2, safeWidth - 4, arena.h - 4);
-    }
     for (const lane of lanes) {
       if (crossing && Math.min(lane, LIGHTNING_CROSS_LANES - 1 - lane) > previewStep) continue;
       const width = reverse?.[lane].width ?? laneWidth;
       const left = reverse?.[lane].left ?? arena.x + lane * width;
+      const progress=Math.max(0,Math.min(1,charge));
+      const fresh=crossing && LIGHTNING_CROSS_ROUTE[previewStep].includes(lane);
+      ctx.save();
+      ctx.beginPath();ctx.rect(left,arena.y,width,arena.h);ctx.clip();
+      ctx.fillStyle=fresh?"#ffc3498f":"#e28a773b";
+      ctx.fillRect(left,arena.y,width,arena.h);
+      ctx.strokeStyle="#aa4045";
+      ctx.lineWidth=1.1;
+      ctx.globalAlpha=.5+.42*progress;
+      ctx.beginPath();
+      for(let j=0;j<arena.h+width;j+=10){
+        ctx.moveTo(left-1,arena.y+j);
+        ctx.lineTo(left+width,arena.y+j-width*.85+Math.sin(j+lane)*3);
+      }
+      ctx.stroke();
+      ctx.restore();
+      // Keep the notebook marker at the same coordinates as the 2D game.
       const marker = Math.min(width - 7, finale || reverse ? 37 : 23);
       const x = left + (width - marker) / 2;
       const y = bottom - marker - 5;
-      const amber = crossing ? LIGHTNING_CROSS_ROUTE[previewStep].includes(lane)
+      const amber = crossing ? fresh
         : (lane + (charge > .65 ? 1 : 0)) % 3 === 0;
       const color = amber ? "#ffc365" : "#ff7067";
-      // Flush both rail edges with light as charge builds. The band is
-      // confined to the real column, including the variable reverse widths.
-      const rail = ctx.createLinearGradient(left, 0, left + width, 0);
-      rail.addColorStop(0, color + "8d");
-      rail.addColorStop(.12, color + "30");
-      rail.addColorStop(.5, color + "14");
-      rail.addColorStop(.88, color + "30");
-      rail.addColorStop(1, color + "8d");
-      ctx.fillStyle = rail;
-      ctx.fillRect(left, arena.y, width, arena.h);
-      const progress = Math.max(0, Math.min(1, charge));
-      ctx.fillStyle = color;
-      for (const edge of [left, left + width - 1.2]) {
-        ctx.fillRect(edge, bottom - arena.h * progress, 1.2, arena.h * progress);
-      }
-      if (!reducedMotion.matches) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(left, arena.y, width, arena.h);
-        ctx.clip();
-        ctx.globalAlpha = .28 + .55 * progress;
-        for (let i = 0; i < 9; i++) {
-          const along = (progress * .87 + i * .618) % 1;
-          const offset = (.5 + .39 * Math.sin(i * 17 + lane)) * width;
-          ctx.fillRect(left + offset, bottom - along * arena.h, 1.1, 2 + 7 * progress);
-        }
-        ctx.restore();
-      }
       if (marker < 10) continue;
+      onLane(left + width / 2, y + marker / 2, marker);
       ctx.fillStyle = "#151219";
       ctx.fillRect(x, y, marker, marker);
-      ctx.save();
-      ctx.shadowBlur = 3 + 8 * progress;
-      ctx.shadowColor = color;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.8;
       ctx.strokeRect(x, y, marker, marker);
@@ -1963,7 +1780,6 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
       const center = x + marker / 2 - stem / 2;
       ctx.fillRect(center, y + marker * .23, stem, marker * .32);
       ctx.fillRect(center, y + marker * .68, stem, stem);
-      ctx.restore();
       if (crossing) ctx.fillRect(left + 3, bottom - 3, (width - 6) * charge, 3);
     }
     ctx.restore();
@@ -1975,174 +1791,91 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     const start = look === p.looks[0] ? 0 : p.looks[0].release;
     return intervalProgress(p.time, start, look.at);
   }
-  function drawCutWarning(x, y, w, h, charge, vertical = false) {
+  // Cold air and grit expelled by the slots give the player advance notice
+  // of the exact banks about to move. No border is drawn around the steel.
+  function penMark(x,y,dx,dy,width,alpha,seed,warm=false) {
+    const length=Math.hypot(dx,dy);
+    if (length<.5||alpha<=0)return;
     ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(Math.atan2(dy,dx));
+    ctx.globalAlpha*=alpha;
+    const ink=warm?"#b73b38":"#98434d";
+    ctx.lineCap="round";
+    ctx.fillStyle=ink+"28";
+    ctx.fillRect(0,-width*.46,length,width*.92);
+    ctx.strokeStyle=ink;
+    ctx.lineWidth=1.25;
     ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    const light = ctx.createLinearGradient(0, y, 0, y + h);
-    light.addColorStop(0,"#fa808057");
-    light.addColorStop(.4,"#fa80801c");
-    light.addColorStop(.6,"#fa80801c");
-    light.addColorStop(1,"#fa808057");
-    ctx.fillStyle = light;
-    ctx.fillRect(x, y, w, h);
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = "#fa808047";
-    ctx.beginPath();
-    for (let i = -h; i < w; i += 18) {
-      ctx.moveTo(x+i,y+h);
-      ctx.lineTo(x+i+h,y);
+    for(let i=0;i<length;i+=5){
+      const d=Math.min(i+3,length);
+      const offset=.14*width*Math.sin(seed+i*3.21);
+      ctx.moveTo(i,offset-width*.34);
+      ctx.lineTo(d,offset+width*.33);
     }
     ctx.stroke();
-    ctx.strokeStyle = "#fd858580";
-    ctx.strokeRect(x,y,w,h);
-    ctx.strokeStyle = "#ffa09b";
-    ctx.setLineDash([7,5]);
-    ctx.lineDashOffset = reducedMotion.matches ? 0 : -charge * 24;
-    ctx.lineWidth = 1.5 + charge;
     ctx.beginPath();
-    if (vertical) {
-      ctx.moveTo(x+w/2,y);
-      ctx.lineTo(x+w/2,y+h);
-    } else {
-      ctx.moveTo(x,y+h/2);
-      ctx.lineTo(x+w,y+h/2);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-  function drawGapTrack(from, to, y) {
-    const dir = Math.sign(to - from);
-    ctx.save();
-    ctx.translate(from,y);
-    ctx.scale(dir,1);
-    const length = Math.abs(to - from);
-    ctx.fillStyle = "#241a15";
-    ctx.fillRect(-1,-2,length+2,5);
-    ctx.fillStyle = "#ffdc9c";
-    ctx.fillRect(0,-1,length,2);
-    drawPixelShape(ctx,"#ffdc9c",[length+2,0,length-8,-6,length-5,0,length-8,6]);
+    ctx.setLineDash([6,4]);
+    ctx.lineDashOffset=reducedMotion.matches?0:-phaseElapsed*25;
+    ctx.moveTo(0,0);ctx.lineTo(length,0);ctx.stroke();
     ctx.restore();
   }
   function drawBladeRound(p) {
-    const t = p.time, h = bladeHeight, w = arena.w, bottom = arena.h-h;
-    const gap = p.halfGap;
-    if (!p.top) { ctx.translate(0,arena.h); ctx.scale(1,-1); }
-    if (t < shortThrust.start) {
-      const edge = p.entry + gap;
-      drawCutWarning(0,0,p.entry-gap,h,t/shortThrust.start);
-      drawCutWarning(edge,0,w-edge,h,t/shortThrust.start);
-    }
-    if (t >= shortThrust.stop && t < longThrust.start) {
-      drawCutWarning(0,bottom,w,h,intervalProgress(t,shortThrust.stop,longThrust.start));
-    }
-    const returning = p.enhanced && t >= returnThrust.start;
-    if (t >= shortThrust.stop && t < slide.stop) {
-      drawGapTrack(p.entry,p.exit,9);
-    }
-    if (p.enhanced && t >= slide.stop - .38 && t < returnThrust.start) {
-      // Notches show exactly where the second pair will part.
-      ctx.fillStyle = "#ffdc9c";
-      for (const x of [p.exit - gap,p.exit + gap]) {
-        ctx.fillRect(x-1,bottom+17,2,h-22);
-        ctx.fillRect(x-4,bottom+17,8,3);
-      }
-      if (t >= opening.start) {
-        drawCutWarning(p.exit-gap,0,2*gap,h,intervalProgress(t,opening.start,returnThrust.start));
-      }
-    }
-    if (p.enhanced && t >= opening.start && t < rewind.stop) {
-      drawGapTrack(p.exit,p.entry,arena.h-9);
-    }
-    if (reducedMotion.matches) return;
-    const strike = returning ? returnThrust : t >= longThrust.start ? longThrust : shortThrust;
-    const age = (t-strike.stop)/.19;
-    if (age >= 0 && age < 1) {
-      const first = strike === shortThrust;
-      for (const x of first ? [p.entry-gap,p.entry+gap] : [p.exit]) {
-        ctx.save();
-        ctx.translate(x,strike === longThrust ? bottom+h/2 : h/2);
-        ctx.rotate(x > p.entry && first ? -Math.PI/2 : Math.PI/2);
-        drawSectorContact(0,0,false,p.round,age);
-        ctx.restore();
-      }
-    }
-  }
-  function drawWatchBand(length, start, height, charge, age, round) {
-    ctx.save();
-    ctx.translate(0,start);
-    if (age < 0) {
-      drawCutWarning(0,0,length,height,charge);
-    } else {
-      const k = reducedMotion.matches ? .5 : age/cutDuration;
-      ctx.fillStyle = "#90aeb685";
-      ctx.fillRect(0,0,length,height);
-      ctx.fillStyle = "#cce2e7";
-      ctx.fillRect(0,0,length,2);
-      ctx.fillRect(0,height-2,length,2);
-      ctx.translate(0,height/2);
-      const width = Math.min(height/2,4 + 17 * (1-k) ** 2);
-      drawPixelShape(ctx,"#f2fffa",[0,-2,length*.45,-width,length,-2,length,2,length*.45,width,0,2]);
-      if (height > 22) {
-        ctx.fillStyle = "#e1fffa";
-        for (let i=0;i<4;i++) {
-          const x = length * (i*.24+k*.24);
-          ctx.fillRect(x,(i%2 ? 1 : -1)*(height/2-7-i),length*.14,1.5);
-        }
-        if (!reducedMotion.matches) {
-          ctx.translate(length,0);
-          ctx.rotate(Math.PI/2);
-          drawSectorContact(0,0,false,round,age/cutDuration);
+    const t=p.time,h=bladeHeight,w=arena.w;
+    const upper=p.top ? 0 : arena.h-h, lower=p.top ? arena.h-h : 0;
+    function drawAir(y, endL, startR, power) {
+      for (let i=0;i<3;i++) {
+        const v=y+(i+.5)*h/3;
+        if (endL===startR) penMark(0,v,w,0,h/5,power,i);
+        else {
+          penMark(0,v,endL,0,h/5,power,i);
+          penMark(w,v,startR-w,0,h/5,power,i+3);
         }
       }
     }
-    ctx.restore();
+    if(t<shortThrust.start) {
+      drawAir(upper,p.entry-p.halfGap,p.entry+p.halfGap,.5+.5*t/shortThrust.start);
+    }else if(t>=shortThrust.stop && t<longThrust.start) {
+      drawAir(lower,p.exit,p.exit,.58+.42*intervalProgress(t,shortThrust.stop,longThrust.start));
+    }
+    // A groove catches side light as the two traps slide into their new positions.
+    if (t>=shortThrust.stop && t<slide.stop) {
+      const u=intervalProgress(t,slide.start,slide.stop);
+      const x=p.entry+(p.exit-p.entry)*u;
+      penMark(x,upper+(p.top?5:h-5),p.exit-x,0,5,.8,3);
+    }
+    if (p.enhanced && t>=slide.stop-.38 && t<returnThrust.start) {
+      const y=lower+(p.top?4:h-4);
+      for(const s of [-1,1])penMark(p.exit+s*p.halfGap,y,0,p.top?h-8:8-h,4,.85,5);
+      if(t>=opening.start)drawAir(upper,p.exit,p.exit,.72);
+    }
+    if (p.enhanced && t>=opening.start && t<rewind.stop) {
+      const u=intervalProgress(t,rewind.start,rewind.stop);
+      const x=p.exit+(p.entry-p.exit)*u;
+      penMark(x,lower+(p.top?h-5:5),p.entry-x,0,5,.8,8);
+    }
   }
   function drawWatchRound(p) {
-    const t = p.time;
-    const look = currentLook(p);
-    if (look && t >= look.at) {
-      ctx.fillStyle = "#ff494939";
-      ctx.fillRect(0,0,arena.w,arena.h);
-      ctx.strokeStyle = "#ff8383";
-      ctx.lineWidth = 4;
-      ctx.strokeRect(0,0,arena.w,arena.h);
-    }
-    const attack = p.looks.find(a => t < a.cut + cutDuration);
-    if (attack) for (const mark of p.looks) {
-      if (mark.target === undefined) continue;
-      const age = t - attack.cut;
-      const length = mark.horizontal ? arena.w : arena.h;
-      const span = mark.horizontal ? arena.h : arena.w;
-      const start = mark.target - p.halfGap, end = mark.target + p.halfGap;
+    const attack = p.looks.find(a=>p.time<a.cut+cutDuration);
+    if (!attack) return;
+    const charge=intervalProgress(p.time,attack.at,attack.cut);
+    for (const mark of p.looks) {
+      if(mark.target===undefined)continue;
+      const span=mark.horizontal?arena.h:arena.w;
+      const length=mark.horizontal?arena.w:arena.h;
       ctx.save();
-      if (!mark.horizontal) { ctx.translate(0,arena.h); ctx.rotate(-Math.PI/2); }
-      if (age < 0 && attack !== mark) ctx.globalAlpha = .58;
-      const charge = intervalProgress(t,attack.at,attack.cut);
-      drawWatchBand(length,0,start,charge,age,p.round);
-      drawWatchBand(length,end,span-end,charge,age,p.round);
-      ctx.fillStyle = "#ffdc9c";
-      for (const x of [0,length-8]) {
-        ctx.fillRect(x,start-1,8,2);
-        ctx.fillRect(x,end-1,8,2);
+      if (!mark.horizontal) {
+        ctx.translate(0,arena.h);ctx.rotate(-Math.PI/2);
+      }
+      for(const [start,end] of [[0,mark.target-p.halfGap],[mark.target+p.halfGap,span]]){
+        const count=Math.max(1,Math.ceil((end-start)/18));
+        const step=(end-start)/count;
+        for(let i=0;i<count;i++){
+          const y=start+(i+.5)*step;
+          penMark(0,y,length,0,step*.69,.58+.38*charge,i);
+        }
       }
       ctx.restore();
-    }
-    if (!look) return;
-    const live = t >= look.at;
-    const fill = live ? 1 - intervalProgress(t,look.at,look.release) : gazeCharge(p,look);
-    ctx.fillStyle = live ? "#ff9993" : "#f7d39c";
-    for (const y of [0,arena.h-3]) ctx.fillRect(arena.w*(1-fill)/2,y,arena.w*fill,3);
-    if (live) {
-      const x = player.x - arena.x;
-      const y = player.y - arena.y + (player.y < arena.y+32 ? 21 : -21);
-      ctx.fillStyle = "#261a23";
-      ctx.fillRect(x-9,y-7,18,14);
-      ctx.fillStyle = "#ffaba4";
-      ctx.fillRect(x-4,y-4,2.5,8);
-      ctx.fillRect(x+1.5,y-4,2.5,8);
-      ctx.fillRect(x-9,y+7,18*fill,2);
     }
   }
   function drawKnightPattern(p) {
@@ -2164,51 +1897,45 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     const center = target + width * BAR_SPEED * (active.weakOffset ?? 0);
     const radius = width * BAR_SPEED * (weak ? WEAK_TIME : PERFECT_TIME);
     ctx.save();
-    ctx.fillStyle = "#070616";
-    ctx.fillRect(x-5,y-5,width+10,34);
-    ctx.strokeStyle = "#b29868";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x-4,y-4,width+8,32);
-    ctx.fillStyle = "#342d48";
-    ctx.fillRect(x, y, width, 24);
     const range = width * BAR_SPEED * HIT_TIME;
-    ctx.fillStyle = "#32726b";
-    ctx.fillRect(target - range, y, range * 2, 24);
-    ctx.fillStyle = "#f7f2dc52";
-    for (let i=1; i<40; i++) {
-      const tick = i%5===0 ? 6 : 3;
-      ctx.fillRect(x+width*i/40, y+24-tick, 1, tick);
+    ctx.fillStyle = "#fffbec";
+    ctx.fillRect(x-4,y-4,width+8,32);
+    ctx.fillStyle = "#95d7c5";
+    ctx.fillRect(target-range,y,range*2,24);
+    ctx.fillStyle = weak ? "#f5bd45" : "#36ad91";
+    ctx.fillRect(center-radius,y,radius*2,24);
+    ctx.strokeStyle = "#254c6a";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for(let i=1;i<40;i++){
+      const u=x+width*i/40;
+      ctx.moveTo(u,y+24);
+      ctx.lineTo(u+.8,y+(i%5===0?16:21));
     }
-    for (const edge of [x-5, x+width+5]) {
-      drawPixelShape(ctx,"#ebc787",[edge-5,y+12,edge,y+4,edge+5,y+12,edge,y+20]);
-    }
-    ctx.fillStyle = weak ? "#f4d45c" : "#a0efe1";
-    ctx.fillRect(center - radius, y, radius * 2, 24);
-    ctx.fillRect(center - 1, y - 5, 2, 34);
-    ctx.font = "bold 21px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(weak ? "◆ 약점" : active === strikes[0] ? "1타" : "2타", center, y - 15);
+    ctx.stroke();
+    ctx.strokeStyle="#252639";
+    ctx.lineWidth=2.5;
+    ctx.beginPath();
+    ctx.moveTo(x-7,y-1);ctx.lineTo(x+87,y+1);ctx.lineTo(x+width+1,y-1);
+    ctx.lineTo(x+width,y+24);ctx.lineTo(x-1,y+25);ctx.lineTo(x,y-4);
+    ctx.stroke();
+    ctx.fillStyle=weak?"#ad3732":"#235049";
+    ctx.fillRect(center-1,y-4,2,34);
+    ctx.font="700 23px Gaegu, sans-serif";
+    ctx.textAlign="center";
+    ctx.fillText(weak?"약점":active===strikes[0]?"1타":"2타",center,y-10);
     strikes.forEach((strike, i) => {
       const { time, damage, power } = strike;
-      const color = damage === power ? "#ffda79" : damage === 0 ? "#ff888e" : "#a0efe1";
-      ctx.fillStyle = damage === undefined ? "#b6abc5" : color;
+      const color = damage === power ? "#147053" : damage === 0 ? "#b73437" : "#344488";
+      ctx.fillStyle = damage === undefined ? "#686878" : color;
       ctx.fillText(`${i + 1}타  ${damage === undefined ? "—" : damage || "MISS"}`, x + (i + .5) * width / 3, y + 59);
       if (result || strike !== active) return;
       const pos = strike.target + (phaseElapsed - time) * BAR_SPEED;
       if (pos < 0 || pos > 1) return;
       const mx = Math.round(x + pos * width);
-      if (!reducedMotion.matches) {
-        const tail = Math.min(46, mx - x);
-        const trail = ctx.createLinearGradient(mx - tail, 0, mx, 0);
-        trail.addColorStop(0, "rgba(255,245,217,0)");
-        trail.addColorStop(1, "rgba(255,245,217,.48)");
-        ctx.fillStyle = trail;
-        ctx.fillRect(mx - tail, y + 2, tail, 20);
-      }
-      ctx.fillStyle = "#101820";
-      ctx.fillRect(mx - 6, y - 9, 12, 42);
-      ctx.fillStyle = "#fff5d9";
-      ctx.fillRect(mx - 3, y - 8, 6, 40);
+      ctx.fillStyle="#272743";
+      ctx.fillRect(mx-2,y-6,4,37);
+      drawPixelShape(ctx,"#b63435",[mx-8,y-11,mx+8,y-12,mx,y-2]);
     });
     ctx.restore();
   }
@@ -2343,10 +2070,31 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     }
     g.setTransform(scale, 0, 0, scale, 0, 0);
     g.clearRect(0, 0, w, h);
-    if (t < 0) return;
+    if (t < 0) {
+      // The camera settles during the last mark. Pin the knot to the last
+      // projected position actually shown, keeping the contact history.
+      Object.assign(chainPattern.sector.captive, capture(player));
+      return;
+    }
     const still = reducedMotion.matches;
     g.fillStyle = still ? "#9b141d" : "#f11c22";
     g.fillRect(0, 0, w, h);
+    // Keep the red page and black chains. Leave the wax pencil grain visible.
+    g.save();
+    g.strokeStyle="#611e3238";
+    g.lineWidth=1;
+    g.beginPath();
+    for(let y=10;y<h;y+=28){g.moveTo(0,y);g.lineTo(w,y+1)}
+    g.stroke();
+    g.strokeStyle="#ffca9231";
+    g.lineWidth=2;
+    g.beginPath();
+    for(let x=-h;x<w;x+=9){
+      const offset=Math.sin(x*742)*12;
+      g.moveTo(x,0);g.lineTo(x+h*.32+offset,h*.4);g.lineTo(x+h*.85,h);
+    }
+    g.stroke();
+    g.restore();
     const rect = canvas.getBoundingClientRect();
     const captive = chainPattern.sector.captive;
     const x = rect.left + rect.width * captive.x, y = rect.top + rect.height * captive.y;
@@ -2413,8 +2161,8 @@ window.createNoxPatterns = function (canvas, execution, capture, onHit) {
     drawMeter, resolveFight, startFight,
     acceptReward() { if (phase === "reward") setPhase("menu"); },
     drawExecution, echoShardPosition, vortexCenter, vortexParticlePosition,
-    forEachSectorChain, sectorWalls, sectorPosition, currentLook, gazeCharge,
-    bladeHeight, cutDuration, spiralStarPosition, ECHO_SHARD_RADIUS, VORTEX_ORBITERS,
+    groupChainWarnings, sectorWarningOpacity, forEachSectorChain, sectorWalls, sectorPosition, currentLook, gazeCharge,
+    shortThrust, longThrust, returnThrust, opening, bladeHeight, cutDuration, spiralStarPosition, ECHO_SHARD_RADIUS, VORTEX_ORBITERS,
     CHAIN_EXTEND_DURATION, CHAIN_SLAM_DURATION, sectorHitTime, sectorReturnTime,
     get phase() { return phase; },
     get elapsed() { return phaseElapsed; },
